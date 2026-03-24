@@ -1,0 +1,380 @@
+
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&display=swap');
+  *{box-sizing:border-box;margin:0;padding:0}
+
+  /* ── DARK DEMO CANVAS ── */
+  .demo-wrap{background:#080808;border-radius:12px;padding:56px 40px;display:flex;flex-direction:column;gap:64px;align-items:center}
+
+  /* ─────────────────────────────────────────
+     PIXEL-C LOGO SYSTEM
+     4×4 grid. C shape:
+     Row1: ■ ■ ■ □   Row2: ■ □ □ □
+     Row3: ■ □ □ □   Row4: ■ ■ ■ □
+     □ = ghost cell (present but nearly invisible)
+  ───────────────────────────────────────── */
+  .logo-wrap{display:flex;align-items:center;gap:14px;cursor:pointer;user-select:none}
+
+  .pixel-c{
+    display:grid;
+    grid-template-columns:repeat(4,1fr);
+    grid-template-rows:repeat(4,1fr);
+    gap:var(--gap,4px);
+    width:var(--size,48px);
+    height:var(--size,48px);
+    flex-shrink:0;
+  }
+
+  .pixel-c .px{
+    border-radius:var(--rx,3px);
+    background:#e8c97a;
+    transition:background 0.2s, opacity 0.2s, transform 0.15s;
+  }
+
+  .pixel-c .px.g{
+    background:rgba(232,201,122,0.08);
+  }
+
+  /* hover: sequential scan flash */
+  .logo-wrap:hover .pixel-c .px{ animation: scanFlash 0.55s steps(1) both; }
+  .logo-wrap:hover .pixel-c .px:nth-child(1) {animation-delay:0ms}
+  .logo-wrap:hover .pixel-c .px:nth-child(2) {animation-delay:45ms}
+  .logo-wrap:hover .pixel-c .px:nth-child(3) {animation-delay:90ms}
+  .logo-wrap:hover .pixel-c .px:nth-child(5) {animation-delay:135ms}
+  .logo-wrap:hover .pixel-c .px:nth-child(9) {animation-delay:180ms}
+  .logo-wrap:hover .pixel-c .px:nth-child(13){animation-delay:225ms}
+  .logo-wrap:hover .pixel-c .px:nth-child(14){animation-delay:270ms}
+  .logo-wrap:hover .pixel-c .px:nth-child(15){animation-delay:315ms}
+
+  @keyframes scanFlash{
+    0%  {opacity:0; background:#e8c97a}
+    25% {opacity:1; background:#ffffff}
+    60% {opacity:1; background:#e8c97a}
+    100%{opacity:1; background:#e8c97a}
+  }
+
+  /* wordmark */
+  .wordmark{
+    font-family:'DM Mono',monospace;
+    font-weight:500;
+    font-size:var(--wsize,26px);
+    letter-spacing:-0.01em;
+    color:#eeebe4;
+    line-height:1;
+  }
+  .wordmark em{font-style:normal;color:#e8c97a}
+
+  /* size labels */
+  .size-label{font-family:'DM Mono',monospace;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:rgba(255,255,255,.25);margin-top:10px;text-align:center}
+
+  /* ── SIZE VARIANTS ROW ── */
+  .variants-row{display:flex;align-items:flex-end;gap:36px;justify-content:center}
+  .vitem{display:flex;flex-direction:column;align-items:center;gap:0}
+
+  /* ── DIVIDER ── */
+  .divider{width:100%;height:1px;background:rgba(255,255,255,.07)}
+
+  /* ── SECTION LABELS ── */
+  .section-label{font-family:'DM Mono',monospace;font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:rgba(232,201,122,.5);align-self:flex-start}
+
+  /* ═══════════════════════════════════════
+     LOADER ANIMATION
+     Phase 1 (0–0.6s):  all 16 cells blink on — full amber square
+     Phase 2 (0.6–1.4s): ghost cells fade out one by one → C revealed
+     Phase 3 (1.4–2s):  logo slides in from left, wordmark fades in
+     Phase 4: idle state (loops on button click)
+  ═══════════════════════════════════════ */
+  .loader-demo{display:flex;flex-direction:column;align-items:center;gap:24px;width:100%}
+  .loader-stage{
+    background:#0d0d0d;
+    border:1px solid rgba(255,255,255,.07);
+    border-radius:8px;
+    height:160px;
+    width:100%;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    overflow:hidden;
+    position:relative;
+  }
+
+  /* the animated logo inside the loader stage */
+  #anim-logo{
+    display:flex;
+    align-items:center;
+    gap:14px;
+    opacity:0;
+  }
+
+  .anim-pc{
+    display:grid;
+    grid-template-columns:repeat(4,1fr);
+    grid-template-rows:repeat(4,1fr);
+    gap:4px;
+    width:52px;
+    height:52px;
+    flex-shrink:0;
+  }
+
+  .anim-pc .px{
+    border-radius:3.5px;
+    background:#e8c97a;
+    opacity:0;
+    transform:scale(0.6);
+  }
+
+  .anim-wm{
+    font-family:'DM Mono',monospace;
+    font-weight:500;
+    font-size:28px;
+    letter-spacing:-0.01em;
+    color:#eeebe4;
+    line-height:1;
+    opacity:0;
+    transform:translateX(-8px);
+  }
+  .anim-wm em{font-style:normal;color:#e8c97a}
+
+  .replay-btn{
+    font-family:'DM Mono',monospace;
+    font-size:11px;
+    letter-spacing:.08em;
+    color:rgba(255,255,255,.4);
+    background:rgba(255,255,255,.05);
+    border:1px solid rgba(255,255,255,.1);
+    padding:7px 20px;
+    cursor:pointer;
+    border-radius:3px;
+    transition:all .15s;
+  }
+  .replay-btn:hover{color:#e8c97a;border-color:rgba(232,201,122,.4);background:rgba(232,201,122,.05)}
+
+  /* ── CODE SNIPPET BLOCK ── */
+  .code-block{
+    background:#0d0d0d;
+    border:1px solid rgba(255,255,255,.07);
+    border-radius:8px;
+    padding:20px 24px;
+    width:100%;
+    font-family:'DM Mono',monospace;
+    font-size:11.5px;
+    line-height:1.75;
+    color:rgba(255,255,255,.55);
+    overflow-x:auto;
+    white-space:pre;
+  }
+  .code-block .kw{color:#7aaee8}
+  .code-block .str{color:#e8c97a}
+  .code-block .cm{color:rgba(255,255,255,.25)}
+  .code-block .fn{color:#b8eaa0}
+</style>
+
+<div class="demo-wrap">
+
+  <!-- ── SECTION: LOGO ── -->
+  <div class="section-label">Logo mark</div>
+
+  <!-- Primary logo -->
+  <div class="logo-wrap">
+    <div class="pixel-c" style="--size:52px;--gap:4.5px;--rx:3.5px">
+      <div class="px"></div><div class="px"></div><div class="px"></div><div class="px g"></div>
+      <div class="px"></div><div class="px g"></div><div class="px g"></div><div class="px g"></div>
+      <div class="px"></div><div class="px g"></div><div class="px g"></div><div class="px g"></div>
+      <div class="px"></div><div class="px"></div><div class="px"></div><div class="px g"></div>
+    </div>
+    <div class="wordmark" style="--wsize:28px">
+      <em>C</em>ompyler
+    </div>
+  </div>
+
+  <div class="divider"></div>
+
+  <!-- ── SIZE VARIANTS ── -->
+  <div class="section-label">Scale variants — hover to trigger scan</div>
+
+  <div class="variants-row">
+    <!-- 64px standalone mark -->
+    <div class="vitem">
+      <div class="pixel-c logo-wrap" style="--size:64px;--gap:5.5px;--rx:4.5px">
+        <div class="px"></div><div class="px"></div><div class="px"></div><div class="px g"></div>
+        <div class="px"></div><div class="px g"></div><div class="px g"></div><div class="px g"></div>
+        <div class="px"></div><div class="px g"></div><div class="px g"></div><div class="px g"></div>
+        <div class="px"></div><div class="px"></div><div class="px"></div><div class="px g"></div>
+      </div>
+      <div class="size-label">64px</div>
+    </div>
+
+    <!-- 40px -->
+    <div class="vitem">
+      <div class="pixel-c logo-wrap" style="--size:40px;--gap:3.5px;--rx:2.5px">
+        <div class="px"></div><div class="px"></div><div class="px"></div><div class="px g"></div>
+        <div class="px"></div><div class="px g"></div><div class="px g"></div><div class="px g"></div>
+        <div class="px"></div><div class="px g"></div><div class="px g"></div><div class="px g"></div>
+        <div class="px"></div><div class="px"></div><div class="px"></div><div class="px g"></div>
+      </div>
+      <div class="size-label">40px</div>
+    </div>
+
+    <!-- 28px nav size -->
+    <div class="vitem">
+      <div class="pixel-c logo-wrap" style="--size:28px;--gap:2.5px;--rx:2px">
+        <div class="px"></div><div class="px"></div><div class="px"></div><div class="px g"></div>
+        <div class="px"></div><div class="px g"></div><div class="px g"></div><div class="px g"></div>
+        <div class="px"></div><div class="px g"></div><div class="px g"></div><div class="px g"></div>
+        <div class="px"></div><div class="px"></div><div class="px"></div><div class="px g"></div>
+      </div>
+      <div class="size-label">28px</div>
+    </div>
+
+    <!-- 20px favicon -->
+    <div class="vitem">
+      <div class="pixel-c logo-wrap" style="--size:20px;--gap:1.8px;--rx:1.5px">
+        <div class="px"></div><div class="px"></div><div class="px"></div><div class="px g"></div>
+        <div class="px"></div><div class="px g"></div><div class="px g"></div><div class="px g"></div>
+        <div class="px"></div><div class="px g"></div><div class="px g"></div><div class="px g"></div>
+        <div class="px"></div><div class="px"></div><div class="px"></div><div class="px g"></div>
+      </div>
+      <div class="size-label">20px</div>
+    </div>
+
+    <!-- inverted on amber bg -->
+    <div class="vitem">
+      <div style="background:#e8c97a;padding:10px;border-radius:6px;line-height:0">
+        <div class="pixel-c logo-wrap" style="--size:32px;--gap:2.8px;--rx:2px">
+          <div class="px" style="background:#000"></div><div class="px" style="background:#000"></div><div class="px" style="background:#000"></div><div class="px" style="background:rgba(0,0,0,.12)"></div>
+          <div class="px" style="background:#000"></div><div class="px" style="background:rgba(0,0,0,.12)"></div><div class="px" style="background:rgba(0,0,0,.12)"></div><div class="px" style="background:rgba(0,0,0,.12)"></div>
+          <div class="px" style="background:#000"></div><div class="px" style="background:rgba(0,0,0,.12)"></div><div class="px" style="background:rgba(0,0,0,.12)"></div><div class="px" style="background:rgba(0,0,0,.12)"></div>
+          <div class="px" style="background:#000"></div><div class="px" style="background:#000"></div><div class="px" style="background:#000"></div><div class="px" style="background:rgba(0,0,0,.12)"></div>
+        </div>
+      </div>
+      <div class="size-label">Inverted</div>
+    </div>
+  </div>
+
+  <div class="divider"></div>
+
+  <!-- ── LOADER ANIMATION ── -->
+  <div class="section-label">Page loader — watch the sequence</div>
+
+  <div class="loader-demo">
+    <div class="loader-stage">
+      <div id="anim-logo">
+        <div class="anim-pc" id="animPc">
+          <!-- all 16 cells, C-shape: active = rows 1/4 full, rows 2/3 col1 only -->
+          <div class="px" data-active="1"></div><div class="px" data-active="1"></div><div class="px" data-active="1"></div><div class="px" data-active="0"></div>
+          <div class="px" data-active="1"></div><div class="px" data-active="0"></div><div class="px" data-active="0"></div><div class="px" data-active="0"></div>
+          <div class="px" data-active="1"></div><div class="px" data-active="0"></div><div class="px" data-active="0"></div><div class="px" data-active="0"></div>
+          <div class="px" data-active="1"></div><div class="px" data-active="1"></div><div class="px" data-active="1"></div><div class="px" data-active="0"></div>
+        </div>
+        <div class="anim-wm" id="animWm"><em>C</em>ompyler</div>
+      </div>
+    </div>
+    <button class="replay-btn" id="replayBtn" onclick="runLoader()">↺ replay animation</button>
+  </div>
+
+  <div class="divider"></div>
+
+  <!-- ── EMBED CODE ── -->
+  <div class="section-label">Copy — drop into your site</div>
+
+  <div class="code-block"><span class="cm">/* ── Pixel-C logo — paste anywhere ── */</span>
+<span class="kw">&lt;style&gt;</span>
+<span class="str">.pixel-c</span>{display:grid;grid-template-columns:repeat(4,1fr);
+  grid-template-rows:repeat(4,1fr);gap:<span class="str">4px</span>;
+  width:<span class="str">48px</span>;height:<span class="str">48px</span>}
+<span class="str">.pixel-c .px</span>{border-radius:<span class="str">3px</span>;background:<span class="str">#e8c97a</span>}
+<span class="str">.pixel-c .px.g</span>{background:<span class="str">rgba(232,201,122,0.08)</span>}
+<span class="kw">&lt;/style&gt;</span>
+
+<span class="cm">&lt;!-- Logo mark (standalone) --&gt;</span>
+<span class="kw">&lt;div</span> class=<span class="str">"pixel-c"</span><span class="kw">&gt;</span>
+  <span class="cm">&lt;!-- row 1 --&gt;</span>
+  <span class="kw">&lt;div</span> class=<span class="str">"px"</span><span class="kw">&gt;&lt;/div&gt;&lt;div</span> class=<span class="str">"px"</span><span class="kw">&gt;&lt;/div&gt;&lt;div</span> class=<span class="str">"px"</span><span class="kw">&gt;&lt;/div&gt;&lt;div</span> class=<span class="str">"px g"</span><span class="kw">&gt;&lt;/div&gt;</span>
+  <span class="cm">&lt;!-- row 2 --&gt;</span>
+  <span class="kw">&lt;div</span> class=<span class="str">"px"</span><span class="kw">&gt;&lt;/div&gt;&lt;div</span> class=<span class="str">"px g"</span><span class="kw">&gt;&lt;/div&gt;&lt;div</span> class=<span class="str">"px g"</span><span class="kw">&gt;&lt;/div&gt;&lt;div</span> class=<span class="str">"px g"</span><span class="kw">&gt;&lt;/div&gt;</span>
+  <span class="cm">&lt;!-- row 3 --&gt;</span>
+  <span class="kw">&lt;div</span> class=<span class="str">"px"</span><span class="kw">&gt;&lt;/div&gt;&lt;div</span> class=<span class="str">"px g"</span><span class="kw">&gt;&lt;/div&gt;&lt;div</span> class=<span class="str">"px g"</span><span class="kw">&gt;&lt;/div&gt;&lt;div</span> class=<span class="str">"px g"</span><span class="kw">&gt;&lt;/div&gt;</span>
+  <span class="cm">&lt;!-- row 4 --&gt;</span>
+  <span class="kw">&lt;div</span> class=<span class="str">"px"</span><span class="kw">&gt;&lt;/div&gt;&lt;div</span> class=<span class="str">"px"</span><span class="kw">&gt;&lt;/div&gt;&lt;div</span> class=<span class="str">"px"</span><span class="kw">&gt;&lt;/div&gt;&lt;div</span> class=<span class="str">"px g"</span><span class="kw">&gt;&lt;/div&gt;</span>
+<span class="kw">&lt;/div&gt;</span></div>
+
+</div>
+
+<script>
+function runLoader() {
+  const logo = document.getElementById('anim-logo');
+  const pc = document.getElementById('animPc');
+  const wm = document.getElementById('animWm');
+  const cells = pc.querySelectorAll('.px');
+  const btn = document.getElementById('replayBtn');
+
+  btn.disabled = true;
+
+  /* reset everything */
+  logo.style.opacity = '0';
+  logo.style.transform = 'translateX(0)';
+  wm.style.opacity = '0';
+  wm.style.transform = 'translateX(-8px)';
+  wm.style.transition = 'none';
+
+  cells.forEach(c => {
+    c.style.opacity = '0';
+    c.style.transform = 'scale(0.6)';
+    c.style.background = '#e8c97a';
+    c.style.transition = 'none';
+  });
+
+  /* make logo container visible */
+  logo.style.opacity = '1';
+
+  const PHASE1_DUR = 40;   /* ms between each cell lighting up */
+  const PHASE1_END = 700;  /* when all cells are on */
+  const PHASE2_START = 820; /* start dissolving ghost cells */
+  const PHASE2_DUR = 55;   /* ms between each ghost cell fading */
+  const PHASE3_START = 1380; /* wordmark slides in */
+
+  /* ─ PHASE 1: all 16 cells blink on (full amber square) ─ */
+  cells.forEach((c, i) => {
+    setTimeout(() => {
+      c.style.transition = 'opacity 0.12s ease, transform 0.18s cubic-bezier(.34,1.56,.64,1)';
+      c.style.opacity = '1';
+      c.style.transform = 'scale(1)';
+    }, i * PHASE1_DUR);
+  });
+
+  /* ─ PHASE 2: ghost cells dissolve out → C revealed ─ */
+  /* ghost cell indices (0-based): 3, 5,6,7, 9,10,11, 15 */
+  const ghostIdx = [3, 5, 6, 7, 9, 10, 11, 15];
+  /* dissolve order: right-to-left, top-to-bottom for natural feel */
+  const dissolveOrder = [15, 11, 7, 10, 6, 9, 5, 3];
+
+  dissolveOrder.forEach((idx, i) => {
+    setTimeout(() => {
+      const c = cells[idx];
+      c.style.transition = 'opacity 0.22s ease, background 0.22s ease';
+      c.style.opacity = '0.07';
+      c.style.background = 'rgba(232,201,122,0.5)';
+    }, PHASE2_START + i * PHASE2_DUR);
+  });
+
+  /* After dissolve: snap ghost cells to final ghost style */
+  const PHASE2_FULL_END = PHASE2_START + dissolveOrder.length * PHASE2_DUR + 250;
+  setTimeout(() => {
+    ghostIdx.forEach(idx => {
+      cells[idx].style.background = 'rgba(232,201,122,0.08)';
+      cells[idx].style.opacity = '1';
+    });
+  }, PHASE2_FULL_END);
+
+  /* ─ PHASE 3: wordmark slides in ─ */
+  setTimeout(() => {
+    wm.style.transition = 'opacity 0.45s ease, transform 0.45s cubic-bezier(.25,.46,.45,.94)';
+    wm.style.opacity = '1';
+    wm.style.transform = 'translateX(0)';
+    setTimeout(() => { btn.disabled = false; }, 600);
+  }, PHASE3_START);
+}
+
+/* auto-play on load */
+setTimeout(runLoader, 400);
+</script>
