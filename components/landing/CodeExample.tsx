@@ -7,7 +7,7 @@ type Tab = "python" | "typescript" | "curl";
 
 // ─── plain text for clipboard ───────────────────────────────────────────────
 const PLAIN: Record<Tab, string> = {
-  python: `from compyle import Sandbox
+  python: `from renderops import Sandbox
 
 sb = Sandbox()
 result = sb.run("print('hello from a Firecracker VM')")
@@ -15,7 +15,7 @@ result = sb.run("print('hello from a Firecracker VM')")
 print(result.stdout)    # hello from a Firecracker VM
 print(result.exec_ms)   # 38`,
 
-  typescript: `import { Sandbox } from 'compyle'
+  typescript: `import { Sandbox } from 'renderops'
 
 const sb = await Sandbox.create()
 const result = await sb.run("console.log('hello from a Firecracker VM')")
@@ -23,7 +23,7 @@ const result = await sb.run("console.log('hello from a Firecracker VM')")
 console.log(result.stdout)    // hello from a Firecracker VM
 console.log(result.execMs)    // 38`,
 
-  curl: `curl https://api.compyle.dev/v1/execute \\
+  curl: `curl https://api.renderops.dev/v1/execute \\
   -H "Authorization: Bearer $API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{"code": "print(42)", "runtime": "python3"}'
@@ -48,7 +48,7 @@ function Line({ children }: { children: React.ReactNode }) {
 // ─── highlighted blocks ──────────────────────────────────────────────────────
 const PYTHON = (
   <div className="font-mono text-sm">
-    <Line><K c="from" /> <T c=" compyle " /><K c="import" /> <Cl c="Sandbox" /></Line>
+    <Line><K c="from" /> <T c=" renderops " /><K c="import" /> <Cl c="Sandbox" /></Line>
     <Line>&nbsp;</Line>
     <Line><T c="sb " /><Pu c="=" /><T c=" " /><Cl c="Sandbox" /><Pu c="()" /></Line>
     <Line><T c="result " /><Pu c="=" /><T c=" sb." /><Fn c="run" /><Pu c="(" /><S c={"\"print('hello from a Firecracker VM')\""} /><Pu c=")" /></Line>
@@ -60,7 +60,7 @@ const PYTHON = (
 
 const TYPESCRIPT = (
   <div className="font-mono text-sm">
-    <Line><K c="import" /><T c=" " /><Pu c="{{" /> <Cl c="Sandbox" /> <Pu c="}}" /><K c=" from" /> <S c=" 'compyle'" /></Line>
+    <Line><K c="import" /><T c=" " /><Pu c="{{" /> <Cl c="Sandbox" /> <Pu c="}}" /><K c=" from" /> <S c=" 'renderops'" /></Line>
     <Line>&nbsp;</Line>
     <Line><K c="const" /><T c=" sb " /><Pu c="=" /><K c=" await" /> <Cl c="Sandbox" /><Pu c="." /><Fn c="create" /><Pu c="()" /></Line>
     <Line><K c="const" /><T c=" result " /><Pu c="=" /><K c=" await" /><T c=" sb." /><Fn c="run" /><Pu c="(" /><S c={"\"console.log('hello from a Firecracker VM')\""} /><Pu c=")" /></Line>
@@ -72,7 +72,7 @@ const TYPESCRIPT = (
 
 const CURL = (
   <div className="font-mono text-sm">
-    <Line><Fn c="curl" /><T c=" https://api.compyle.dev/v1/execute " /><Pu c="\" /></Line>
+    <Line><Fn c="curl" /><T c=" https://api.renderops.dev/v1/execute " /><Pu c="\" /></Line>
     <Line><T c="  " /><K c="-H" /><T c=" " /><S c={'"Authorization: Bearer $API_KEY"'} /><T c=" " /><Pu c="\" /></Line>
     <Line><T c="  " /><K c="-H" /><T c=" " /><S c={'"Content-Type: application/json"'} /><T c=" " /><Pu c="\" /></Line>
     <Line><T c="  " /><K c="-d" /><T c=" " /><S c={"'{\"code\": \"print(42)\", \"runtime\": \"python3\"}'"} /></Line>

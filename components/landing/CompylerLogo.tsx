@@ -85,7 +85,7 @@ export function CompylerLogo() {
           lineHeight: 1,
         }}
       >
-        <span style={{ color: "#22d3ee" }}>C</span>ompyler
+        <span style={{ color: "#22d3ee" }}>R</span>enderOps
       </span>
     </div>
   );
@@ -236,7 +236,7 @@ export function PageLoader({ onDone }: { onDone?: () => void }) {
                 lineHeight: 1,
               }}
             >
-              <span style={{ color: "#22d3ee" }}>C</span>ompyler
+              <span style={{ color: "#22d3ee" }}>R</span>enderOps
             </motion.span>
           </div>
         </motion.div>

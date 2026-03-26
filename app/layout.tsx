@@ -18,7 +18,7 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Compyle — Sandbox Execution Platform",
+  title: "RenderOps — Sandbox Execution Platform",
   description: "Run code in secure Firecracker VM sandboxes via API.",
 };
 

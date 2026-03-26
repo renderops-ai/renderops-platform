@@ -78,7 +78,7 @@ function AuthModal({ onClose }: { onClose: () => void }) {
       >
         {/* Header */}
         <div className="mb-6">
-          <h2 className="text-lg font-semibold text-primary">Sign in to Compyle</h2>
+          <h2 className="text-lg font-semibold text-primary">Sign in to RenderOps</h2>
           <p className="mt-1 text-sm text-secondary">$20 free credit. No card required.</p>
         </div>
 

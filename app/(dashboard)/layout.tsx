@@ -26,7 +26,7 @@ export default async function DashboardLayout({
         {/* Logo */}
         <div className="flex h-14 items-center px-6 border-b border-zinc-800">
           <span className="text-lg font-semibold tracking-tight text-primary">
-            compyle
+            renderops
           </span>
         </div>
 

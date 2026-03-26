@@ -1,7 +1,7 @@
 "use client";
 
 import { createClient } from "@/lib/supabase/client";
-import { useSearchParams } from "next/navigation";
+import { useSearchParams, useRouter } from "next/navigation";
 import { Suspense } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useState, useEffect } from "react";
@@ -34,7 +34,7 @@ const slides = [
       <div className="font-mono text-sm leading-7">
         <span className="text-cyan-400/60"># Your AI agent</span><br />
         <span className="text-cyan-300">from</span>
-        <span className="text-zinc-200"> compyle </span>
+        <span className="text-zinc-200"> renderops </span>
         <span className="text-cyan-300">import</span>
         <span className="text-zinc-200"> Sandbox</span><br /><br />
         <span className="text-zinc-200">sandbox </span>
@@ -54,7 +54,7 @@ const slides = [
     id: "boot",
     content: (
       <div className="font-mono text-sm leading-7">
-        <span className="text-cyan-400/60">$ compyle vm:create</span><br />
+        <span className="text-cyan-400/60">$ renderops vm:create</span><br />
         <span className="text-zinc-400">  Allocating microVM...   </span>
         <span className="text-yellow-400">[8ms]</span><br />
         <span className="text-zinc-400">  Booting kernel...       </span>
@@ -146,7 +146,7 @@ function RightPanel() {
             <div className="h-2 w-2 rounded-full bg-red-500/50" />
             <div className="h-2 w-2 rounded-full bg-yellow-500/50" />
             <div className="h-2 w-2 rounded-full bg-green-500/50" />
-            <span className="ml-2 text-xs text-cyan-900/80 font-mono">compyle sandbox</span>
+            <span className="ml-2 text-xs text-cyan-900/80 font-mono">renderops sandbox</span>
           </div>
 
           {/* Animated content */}
@@ -198,6 +198,14 @@ function RightPanel() {
 function SignInContent() {
   const searchParams = useSearchParams();
   const authError = searchParams.get("error");
+  const router = useRouter();
+
+  useEffect(() => {
+    const supabase = createClient();
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (session) router.replace("/dashboard");
+    });
+  }, [router]);
 
   async function handleOAuthSignIn(provider: "github" | "google") {
     const supabase = createClient();
@@ -221,7 +229,7 @@ function SignInContent() {
         >
           {/* Heading */}
           <div>
-            <p className="text-sm text-secondary mb-1">compyle</p>
+            <p className="text-sm text-secondary mb-1">renderops</p>
             <h1 className="text-3xl font-semibold tracking-tight text-primary">
               Start for free
             </h1>
