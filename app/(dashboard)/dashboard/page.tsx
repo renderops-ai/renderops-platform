@@ -19,11 +19,16 @@ export default async function DashboardPage() {
       </div>
 
       {/* Stat cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard
           label="Balance"
           value="$20.00"
           context="free credit remaining"
+        />
+        <StatCard
+          label="Active Sessions"
+          value="0 / 5"
+          context="concurrent limit"
         />
         <StatCard
           label="This Month"
@@ -31,9 +36,9 @@ export default async function DashboardPage() {
           context="$0.00 used"
         />
         <StatCard
-          label="Active Sessions"
-          value="0"
-          context="no sessions running"
+          label="Avg Latency"
+          value="—"
+          context="no executions yet"
         />
       </div>
 
@@ -58,14 +63,12 @@ export default async function DashboardPage() {
         </p>
       </div>
 
-      {/* Usage placeholder */}
+      {/* Recent Executions */}
       <div className="rounded-lg border border-zinc-800 bg-surface p-6">
         <h2 className="text-sm font-semibold text-primary mb-4">
-          Usage — Last 7 Days
+          Recent Executions
         </h2>
-        <div className="flex h-32 items-center justify-center text-sm text-tertiary">
-          No usage data yet. Run your first execution to see stats here.
-        </div>
+        <RecentExecutionsTable />
       </div>
     </div>
   );
@@ -87,6 +90,85 @@ function StatCard({
       </p>
       <p className="text-2xl font-semibold text-primary">{value}</p>
       <p className="text-xs text-tertiary">{context}</p>
+    </div>
+  );
+}
+
+function RecentExecutionsTable() {
+  // Placeholder — no executions yet.
+  // When backend is wired, replace with real data fetched server-side.
+  const executions: {
+    id: string;
+    time: string;
+    language: string;
+    duration: string;
+    status: "success" | "error";
+    cost: string;
+  }[] = [];
+
+  if (executions.length === 0) {
+    return (
+      <div className="flex h-24 items-center justify-center text-sm text-tertiary">
+        No executions yet. Run your first sandbox to see it here.
+      </div>
+    );
+  }
+
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="border-b border-zinc-800">
+            <th className="pb-3 text-left text-xs font-medium uppercase tracking-wide text-tertiary">
+              Time
+            </th>
+            <th className="pb-3 text-left text-xs font-medium uppercase tracking-wide text-tertiary">
+              Language
+            </th>
+            <th className="pb-3 text-left text-xs font-medium uppercase tracking-wide text-tertiary">
+              Duration
+            </th>
+            <th className="pb-3 text-left text-xs font-medium uppercase tracking-wide text-tertiary">
+              Status
+            </th>
+            <th className="pb-3 text-right text-xs font-medium uppercase tracking-wide text-tertiary">
+              Cost
+            </th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-zinc-800/60">
+          {executions.map((ex) => (
+            <tr key={ex.id}>
+              <td className="py-3 font-mono text-xs text-secondary">
+                {ex.time}
+              </td>
+              <td className="py-3 font-mono text-xs text-secondary">
+                {ex.language}
+              </td>
+              <td className="py-3 font-mono text-xs text-secondary">
+                {ex.duration}
+              </td>
+              <td className="py-3">
+                <span
+                  className={`inline-flex items-center gap-1.5 font-mono text-xs ${
+                    ex.status === "success" ? "text-success" : "text-error"
+                  }`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      ex.status === "success" ? "bg-success" : "bg-error"
+                    }`}
+                  />
+                  {ex.status}
+                </span>
+              </td>
+              <td className="py-3 text-right font-mono text-xs text-secondary">
+                {ex.cost}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

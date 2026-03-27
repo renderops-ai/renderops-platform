@@ -95,6 +95,18 @@ const meterRates = {
   ],
 };
 
+// ─── Animation variants ───────────────────────────────────────────────────────
+
+const meterContainerVariants = {
+  hidden: {},
+  visible: { transition: { staggerChildren: 0.08 } },
+};
+
+const meterRowVariants = {
+  hidden:   { opacity: 0, x: -8 },
+  visible:  { opacity: 1, x: 0, transition: { duration: 0.35 } },
+};
+
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
 function SpecBadge({ icon, label }: { icon: React.ReactNode; label: string }) {
@@ -112,21 +124,16 @@ function MeterRow({
   unit,
   rate,
   note,
-  index,
 }: {
   icon: React.ReactNode;
   label: string;
   unit: string;
   rate: string;
   note: string | null;
-  index: number;
 }) {
   return (
     <motion.div
-      initial={{ opacity: 0, x: -8 }}
-      whileInView={{ opacity: 1, x: 0 }}
-      viewport={{ once: true, amount: 0.5 }}
-      transition={{ delay: index * 0.08, duration: 0.35 }}
+      variants={meterRowVariants}
       className="flex items-center justify-between py-5 border-b border-dashed border-zinc-800 last:border-0"
     >
       <div className="flex items-center gap-2.5">
@@ -138,7 +145,7 @@ function MeterRow({
       </div>
       <div className="text-right">
         <div className="font-mono text-sm text-accent font-semibold">{rate}</div>
-        {note && <div className="font-mono text-[11px] text-zinc-600 mt-0.5">*{note}</div>}
+        {note && <div className="font-mono text-[11px] text-tertiary mt-0.5">*{note}</div>}
       </div>
     </motion.div>
   );
@@ -163,7 +170,7 @@ export function Pricing() {
           <h2 className="text-4xl font-semibold tracking-tight md:text-5xl">
             <span className="text-primary">Simple Pricing.</span>
             <br />
-            <span className="text-zinc-500">Pay only for what you use.</span>
+            <span className="text-tertiary">Pay only for what you use.</span>
           </h2>
           <p className="mt-5 max-w-xl text-base text-secondary leading-relaxed">
             Start free. Scale when you need to. Every plan includes instant Firecracker microVM sandboxes with sub-100ms cold starts.
@@ -171,7 +178,7 @@ export function Pricing() {
         </motion.div>
 
         {/* Plan cards */}
-        <div className="mt-16 grid grid-cols-1 gap-6 md:grid-cols-2 max-w-2xl">
+        <div className="mt-16 grid grid-cols-1 gap-6 md:grid-cols-2 max-w-3xl">
           {plans.map((plan, i) => (
             <motion.div
               key={plan.name}
@@ -216,7 +223,7 @@ export function Pricing() {
                   <SpecBadge icon={<IconStorage />} label={plan.specs.storage} />
                 </div>
 
-                <div className="border-t border-zinc-800" />
+                <div className="border-t border-zinc-800 my-1" />
 
                 {/* Feature list */}
                 <ul className="flex flex-col gap-2.5">
@@ -231,7 +238,7 @@ export function Pricing() {
                 {/* CTA */}
                 <div className="mt-auto pt-2">
                   <button
-                    className={`w-full rounded-lg py-2.5 font-mono text-sm font-semibold transition-colors duration-150 ${
+                    className={`w-full rounded-lg py-2.5 font-mono text-sm font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 focus-visible:ring-offset-2 focus-visible:ring-offset-base ${
                       plan.highlight
                         ? "bg-accent text-accent-text hover:bg-accent-hover"
                         : "border border-zinc-700 text-secondary hover:border-zinc-500 hover:text-primary"
@@ -258,7 +265,7 @@ export function Pricing() {
             <h3 className="text-3xl font-semibold tracking-tight md:text-4xl">
               <span className="text-primary">Instant Sandboxes.</span>
               <br />
-              <span className="text-zinc-500">Pay-as-You-Go.</span>
+              <span className="text-tertiary">Pay-as-You-Go.</span>
             </h3>
             <p className="mt-5 text-base text-secondary leading-relaxed max-w-sm">
               Spin up sandboxes in milliseconds and shut them down just as fast.
@@ -284,10 +291,10 @@ export function Pricing() {
                 <button
                   key={interval}
                   onClick={() => setBillingInterval(interval)}
-                  className={`rounded-md px-3.5 py-1.5 font-mono text-xs font-medium transition-colors duration-150 ${
+                  className={`rounded-md px-3.5 py-1.5 font-mono text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 ${
                     billingInterval === interval
                       ? "bg-elevated text-primary border border-zinc-700"
-                      : "text-tertiary hover:text-secondary"
+                      : "border border-transparent text-tertiary hover:text-secondary"
                   }`}
                 >
                   {interval === "perHour" ? "Per Hour" : "Per Second"}
@@ -296,11 +303,17 @@ export function Pricing() {
             </div>
 
             {/* Rows */}
-            <div className="px-6">
-              {meterRates[billingInterval].map((row, i) => (
-                <MeterRow key={row.label} {...row} index={i} />
+            <motion.div
+              className="px-6"
+              initial="hidden"
+              whileInView="visible"
+              viewport={{ once: true, amount: 0.3 }}
+              variants={meterContainerVariants}
+            >
+              {meterRates[billingInterval].map((row) => (
+                <MeterRow key={row.label} {...row} />
               ))}
-            </div>
+            </motion.div>
           </motion.div>
 
         </div>

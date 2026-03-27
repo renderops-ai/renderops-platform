@@ -382,7 +382,7 @@ export function Features() {
             </h2>
           </motion.div>
 
-          <div className="mt-16 grid grid-cols-1 gap-12 lg:grid-cols-[2fr_3fr] lg:items-start">
+          <div className="mt-16 grid grid-cols-1 gap-12 lg:grid-cols-[2fr_3fr] lg:items-stretch">
 
             {/* Left: clickable feature list */}
             <motion.div
@@ -390,12 +390,12 @@ export function Features() {
               whileInView={{ opacity: 1, x: 0 }}
               viewport={{ once: true, amount: 0.2 }}
               transition={{ duration: 0.5 }}
-              className="divide-y divide-zinc-800/60"
+              className="flex flex-col h-full divide-y divide-zinc-800/60"
             >
               {apiFeatures.map((f) => {
                 const isActive = f.id === active;
                 return (
-                  <button key={f.id} onClick={() => setActive(f.id)} className="w-full text-left">
+                  <button key={f.id} onClick={() => setActive(f.id)} className="flex-1 w-full text-left">
                     <div className={`flex gap-4 py-6 first:pt-0 last:pb-0 transition-opacity duration-200 ${isActive ? "opacity-100" : "opacity-40 hover:opacity-70"}`}>
                       <div className={`mt-0.5 shrink-0 transition-colors duration-200 ${isActive ? "text-accent" : "text-zinc-500"}`}>
                         {f.icon}
@@ -432,7 +432,7 @@ export function Features() {
                 </AnimatePresence>
               </div>
 
-              <div className="p-6 overflow-x-auto min-h-[280px]">
+              <div className="p-6 overflow-auto hide-scrollbar h-[280px]">
                 <AnimatePresence mode="wait">
                   <motion.div key={active} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.2 }}>
                     {current.code}

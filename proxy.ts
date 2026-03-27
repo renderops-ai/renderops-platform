@@ -42,8 +42,8 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(new URL("/sign-in", request.url));
   }
 
-  // Redirect already-authenticated users away from sign-in
-  if (user && request.nextUrl.pathname === "/sign-in") {
+  // Redirect already-authenticated users away from sign-in and landing page
+  if (user && (request.nextUrl.pathname === "/sign-in" || request.nextUrl.pathname === "/")) {
     return NextResponse.redirect(new URL("/dashboard", request.url));
   }
 

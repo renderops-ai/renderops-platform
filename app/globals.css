@@ -46,6 +46,14 @@ body {
   100% { opacity: 1; background: #22d3ee; }
 }
 
+.hide-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.hide-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 .cursor {
   display: inline-block;
   width: 2px;
