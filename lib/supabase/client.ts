@@ -8,3 +8,4 @@ export function createClient() {
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
   );
 }
+//ro_live_0c1904ddef0423d5ef771a18400a8a35
