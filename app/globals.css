@@ -1,5 +1,6 @@
 @import "tailwindcss";
 
+
 @theme inline {
   /* Backgrounds — driven by runtime CSS vars */
   --color-base:     var(--bg-base);
@@ -24,9 +25,16 @@
   --color-error:   #f87171;
 
   /* Fonts */
-  --font-sans:  var(--font-dm-sans), ui-sans-serif, system-ui, sans-serif;
-  --font-serif: var(--font-lora), ui-serif, Georgia, serif;
-  --font-mono:  var(--font-jetbrains-mono), ui-monospace, monospace;
+  --font-sans:  "Geist Mono", ui-monospace, monospace;
+  --font-serif: "Geist Mono", ui-monospace, monospace;
+  --font-mono:  "Geist Mono", ui-monospace, monospace;
+}
+
+/* Compatibility aliases for components that still reference the old font vars. */
+:root {
+  --font-dm-sans: var(--font-geist-sans);
+  --font-inter: var(--font-geist-sans);
+  --font-jetbrains-mono: var(--font-geist-mono);
 }
 
 /* ── Dark values ──────────────────────────────────────────────────────────────── */
@@ -107,6 +115,7 @@ html[data-theme="light"] {
 body {
   background-color: var(--bg-base);
   color: var(--text-primary);
+  font-family: "Geist Mono", ui-monospace, monospace;
 }
 
 /* ── Utilities ────────────────────────────────────────────────────────────────── */
