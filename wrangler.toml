@@ -4,12 +4,10 @@ name = "renderops-platform"
 main = ".open-next/worker.js"
 compatibility_date = "2026-06-01"
 compatibility_flags = ["nodejs_compat"]
-
-# Custom domain — provisioned automatically on `wrangler deploy`.
-# Requires the renderops.com zone to be in the same Cloudflare account as this Worker.
-routes = [
-  { pattern = "renderops.com", custom_domain = true }
-]
+# Keep the *.workers.dev URL enabled. (Adding a route/custom_domain here would
+# disable it by default — we attach renderops.com via the dashboard instead,
+# which surfaces DNS conflicts clearly.)
+workers_dev = true
 
 [assets]
 directory = ".open-next/assets"
