@@ -1,0 +1,10 @@
+# Cloudflare Workers config for the OpenNext adapter (@opennextjs/cloudflare).
+# Build with `npx opennextjs-cloudflare build`, which emits the .open-next/ bundle.
+name = "renderops-platform"
+main = ".open-next/worker.js"
+compatibility_date = "2026-06-01"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = ".open-next/assets"
+binding = "ASSETS"

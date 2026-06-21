@@ -1,7 +1,10 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-export async function proxy(request: NextRequest) {
+// Edge middleware (runs on the Edge runtime by default).
+// Next 16's `proxy.ts` is Node-only, which OpenNext/Workers can't run, so we use
+// the classic `middleware.ts` form — which is also how Supabase SSR auth is designed to run.
+export async function middleware(request: NextRequest) {
   // Start with a passthrough response.
   // We'll replace it if we need to set cookies or redirect.
   let supabaseResponse = NextResponse.next({ request });

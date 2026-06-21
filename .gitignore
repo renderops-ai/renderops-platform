@@ -14,6 +14,10 @@ out/
 # Vercel
 .vercel
 
+# Cloudflare (OpenNext / wrangler)
+.open-next
+.wrangler
+
 # TypeScript
 *.tsbuildinfo
 next-env.d.ts
@@ -24,3 +28,8 @@ next-env.d.ts
 # Local tooling
 .claude/
 .specstory/
+.cursorindexingignore
+
+# Design references / scratch screenshots (kept local, not committed)
+Version_3 with video hero.html
+image_*_website.png
