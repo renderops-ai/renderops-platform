@@ -28,6 +28,28 @@
   --font-sans:  "Geist Mono", ui-monospace, monospace;
   --font-serif: "Geist Mono", ui-monospace, monospace;
   --font-mono:  "Geist Mono", ui-monospace, monospace;
+
+  /* Dashboard UI font — Geist *sans* (the landing keeps mono).
+     Applied on the dashboard shell root via `font-ui`; use `font-mono` for IDs/code. */
+  --font-ui: "Geist", system-ui, sans-serif;
+
+  /* ── Dashboard design tokens (Figma "Dashboard screens") ──
+     The design uses Tailwind's default palette, so dashboard components use the
+     built-in utilities directly. Reference mapping:
+       base bg          #000000   → bg-black
+       card / surface   #171717   → bg-neutral-900
+       border           #262626   → border-neutral-800
+       border (strong)  #404040   → border-neutral-700
+       hairline         rgba(255,255,255,.1) → border-white/10
+       text primary     #FFFFFF   → text-white
+       text secondary   #D4D4D4   → text-neutral-300
+       text tertiary    #A3A3A3   → text-neutral-400
+       text muted       #737373   → text-neutral-500
+       accent / running #22C55E   → text-green-500
+       live             #10B981   → text-emerald-500
+       warning/sleeping #EAB308   → text-yellow-500
+       badge bg         #052E16/20% → bg-green-950/20
+     Radii: 4 (rounded), 6 (rounded-md), 12 (rounded-xl), full (rounded-full). */
 }
 
 /* Compatibility aliases for components that still reference the old font vars. */

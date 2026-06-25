@@ -1,11 +1,6 @@
-import { createClient } from "@/lib/supabase/server";
-import { DashboardClient } from "@/components/dashboard/DashboardClient";
+import { redirect } from "next/navigation";
 
-export default async function DashboardPage() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  return <DashboardClient email={user?.email ?? ""} />;
+// Sandboxes is the dashboard's home screen in the new design.
+export default function DashboardPage() {
+  redirect("/dashboard/sandboxes");
 }
