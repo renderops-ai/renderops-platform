@@ -23,7 +23,7 @@ export default async function DashboardLayout({
     .single();
 
   return (
-    <DashboardShell email={user.email ?? ""} tier={profile?.tier ?? "free"}>
+    <DashboardShell email={user.email ?? ""} tier={profile?.tier ?? "payg"}>
       {children}
     </DashboardShell>
   );
