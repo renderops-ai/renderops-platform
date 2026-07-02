@@ -1,52 +1,138 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import {
+  createSandbox,
+  pauseSandbox,
+  resumeSandbox,
+  destroySandbox,
+  type SandboxRow,
+  type SandboxState,
+} from "@/lib/actions/sandboxes";
 import { SandboxActivityChart } from "./SandboxActivityChart";
 import { LiveLogsPanel } from "./LiveLogsPanel";
 
-type SandboxStatus = "running" | "sleeping" | "stopped" | "error";
-
-type Sandbox = {
-  name: string;
-  id: string;
-  status: SandboxStatus;
-  template: string;
-  region: string;
-  runtime: string;
-  runtimeMinutes: number;
-  lastActive: string;
-  cost: number;
-  rate: number;
-  cpu: number;
-  memory: number;
-};
-
-const SANDBOXES: Sandbox[] = [
-  { name: "agent-eval-prod", id: "sbx_9f2e1a", status: "running", template: "code-interpreter", region: "iad", runtime: "4h 23m", runtimeMinutes: 263, lastActive: "now", cost: 0.18, rate: 0.041, cpu: 42, memory: 61 },
-  { name: "browser-scrape-eu", id: "sbx_4a7c02", status: "running", template: "browser-chromium", region: "fra", runtime: "1h 58m", runtimeMinutes: 118, lastActive: "now", cost: 0.11, rate: 0.058, cpu: 28, memory: 74 },
-  { name: "ci-test-runner", id: "sbx_d31a88", status: "running", template: "node-22", region: "iad", runtime: "41m", runtimeMinutes: 41, lastActive: "2 min ago", cost: 0.02, rate: 0.024, cpu: 12, memory: 39 },
-  { name: "rag-indexer", id: "sbx_77e0c4", status: "running", template: "python-3.12", region: "sin", runtime: "12m", runtimeMinutes: 12, lastActive: "now", cost: 0.004, rate: 0.024, cpu: 19, memory: 44 },
-  { name: "finetune-monitor", id: "sbx_a5f961", status: "sleeping", template: "gpu-a10g", region: "sjc", runtime: "23h 50m", runtimeMinutes: 1430, lastActive: "38 min ago", cost: 0.14, rate: 0.006, cpu: 0, memory: 22 },
-  { name: "demo-playground", id: "sbx_be20d7", status: "sleeping", template: "code-interpreter", region: "iad", runtime: "2d 0h", runtimeMinutes: 2880, lastActive: "3h ago", cost: 0.29, rate: 0.006, cpu: 0, memory: 18 },
-];
-
-const STATUS_COLOR: Record<SandboxStatus, string> = {
+const STATUS_COLOR: Record<SandboxState, string> = {
   running: "#22C55E",
-  sleeping: "#EAB308",
-  stopped: "#737373",
-  error: "#EF4444",
+  paused: "#EAB308",
+  deleted: "#737373",
 };
 
-const FILTERS = ["all", "running", "sleeping", "stopped", "error"] as const;
+const FILTERS = ["all", "running", "paused"] as const;
 type Filter = (typeof FILTERS)[number];
+const CONCURRENT_LIMIT = 20;
+const DELETE_HIDE_DELAY_MS = 7000;
 
 function money(value: number) {
   if (value > 0 && value < 0.01) return `$${value.toFixed(4)}`;
   return `$${value.toFixed(2)}`;
 }
 
-export function SandboxesScreen() {
+function resourceLabel(s: SandboxRow) {
+  if (!s.vcpus && !s.memoryMb && !s.diskGb) return "—";
+  const parts: string[] = [];
+  if (s.vcpus) parts.push(`${s.vcpus} vCPU`);
+  if (s.memoryMb) parts.push(`${(s.memoryMb / 1024).toFixed(s.memoryMb % 1024 ? 1 : 0)} GB`);
+  if (s.diskGb) parts.push(`${s.diskGb} GB disk`);
+  return parts.join(" · ");
+}
+
+export function SandboxesScreen({ sandboxes }: { sandboxes: SandboxRow[] }) {
   const [tab, setTab] = useState<"monitoring" | "list">("monitoring");
+  const router = useRouter();
+  const [isPending, startTransition] = useTransition();
+
+  // Optimistic layer over server data (backend is source of truth; DB is async).
+  const [overrides, setOverrides] = useState<Record<string, SandboxState>>({});
+  const [created, setCreated] = useState<SandboxRow[]>([]);
+  const [hiddenIds, setHiddenIds] = useState<Record<string, true>>({});
+  const [recentlyDeletedIds, setRecentlyDeletedIds] = useState<Record<string, true>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [modalOpen, setModalOpen] = useState(false);
+  const hideTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+
+  const serverIds = useMemo(() => new Set(sandboxes.map((s) => s.id)), [sandboxes]);
+
+  // When fresh server data arrives, clear an override only once the server
+  // confirms the same status, and drop optimistic rows the DB now has.
+  useEffect(() => {
+    setOverrides((prev) => {
+      const next = { ...prev };
+      for (const s of sandboxes) {
+        if (next[s.id] && next[s.id] === s.status) delete next[s.id];
+      }
+      return next;
+    });
+    setCreated((prev) => prev.filter((c) => !serverIds.has(c.id)));
+  }, [sandboxes, serverIds]);
+
+  const rows = useMemo(() => {
+    const base = [...created.filter((c) => !serverIds.has(c.id)), ...sandboxes];
+    return base
+      .filter((s) => !hiddenIds[s.id])
+      .map((s) => (overrides[s.id] ? { ...s, status: overrides[s.id] } : s));
+  }, [sandboxes, created, hiddenIds, overrides, serverIds]);
+
+  useEffect(() => {
+    return () => {
+      Object.values(hideTimers.current).forEach(clearTimeout);
+    };
+  }, []);
+
+  function hideDeletedRow(id: string) {
+    if (hideTimers.current[id]) clearTimeout(hideTimers.current[id]);
+    hideTimers.current[id] = setTimeout(() => {
+      setHiddenIds((prev) => ({ ...prev, [id]: true }));
+      setRecentlyDeletedIds((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+      delete hideTimers.current[id];
+    }, DELETE_HIDE_DELAY_MS);
+  }
+
+  function act(
+    id: string,
+    optimistic: SandboxState,
+    fn: (id: string) => Promise<{ error: string } | { success: true }>,
+    onSuccess?: () => void
+  ) {
+    setError(null);
+    if (optimistic === "deleted") {
+      setRecentlyDeletedIds((prev) => ({ ...prev, [id]: true }));
+    }
+    setOverrides((o) => ({ ...o, [id]: optimistic }));
+    startTransition(async () => {
+      const r = await fn(id);
+      if ("error" in r) {
+        setError(r.error);
+        if (optimistic === "deleted") {
+          setRecentlyDeletedIds((prev) => {
+            const next = { ...prev };
+            delete next[id];
+            return next;
+          });
+        }
+        setOverrides((o) => {
+          const n = { ...o };
+          delete n[id];
+          return n;
+        });
+      } else {
+        if (optimistic === "deleted") hideDeletedRow(id);
+        onSuccess?.();
+      }
+      if (optimistic !== "deleted") router.refresh();
+    });
+  }
+
+  function onCreated(row: SandboxRow) {
+    setCreated((c) => [row, ...c]);
+    setModalOpen(false);
+    startTransition(() => router.refresh());
+  }
 
   return (
     <div className="px-10 py-8">
@@ -56,21 +142,40 @@ export function SandboxesScreen() {
           <p className="mt-1 text-[14px] text-neutral-400">Track active environments, runtime, and cost at a glance.</p>
         </div>
         <div className="flex items-center gap-3 pt-1">
-          <button className="inline-flex items-center gap-2 rounded-lg border border-neutral-700 px-3.5 py-2 text-[13px] font-medium text-white transition-colors hover:bg-neutral-900">
-            <DocIcon /> Docs
+          <button
+            onClick={() => startTransition(() => router.refresh())}
+            className="inline-flex items-center gap-2 rounded-lg border border-neutral-700 px-3.5 py-2 text-[13px] font-medium text-white transition-colors hover:bg-neutral-900"
+          >
+            <RefreshIcon spinning={isPending} /> Refresh
           </button>
-          <button className="inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2 text-[13px] font-semibold text-black transition-colors hover:bg-neutral-200">
+          <button
+            onClick={() => setModalOpen(true)}
+            className="inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2 text-[13px] font-semibold text-black transition-colors hover:bg-neutral-200"
+          >
             <PlusIcon /> Create sandbox
           </button>
         </div>
       </div>
+
+      {error && (
+        <div className="mt-5 flex items-center justify-between rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-[13px] text-red-300">
+          <span>{error}</span>
+          <button onClick={() => setError(null)} className="text-red-400 hover:text-red-200">✕</button>
+        </div>
+      )}
 
       <div className="mt-7 flex items-center gap-7 border-b border-neutral-800">
         <Tab active={tab === "monitoring"} onClick={() => setTab("monitoring")} icon={<BoltIcon />} label="Monitoring" />
         <Tab active={tab === "list"} onClick={() => setTab("list")} icon={<ListIcon />} label="List" />
       </div>
 
-      {tab === "monitoring" ? <Monitoring sandboxes={SANDBOXES} /> : <SandboxList sandboxes={SANDBOXES} />}
+      {tab === "monitoring" ? (
+        <Monitoring rows={rows} />
+      ) : (
+        <SandboxList rows={rows} recentlyDeletedIds={recentlyDeletedIds} onAct={act} pending={isPending} onCreate={() => setModalOpen(true)} />
+      )}
+
+      {modalOpen && <CreateModal onClose={() => setModalOpen(false)} onCreated={onCreated} />}
     </div>
   );
 }
@@ -89,27 +194,23 @@ function Tab({ active, onClick, icon, label }: { active: boolean; onClick: () =>
   );
 }
 
-function Monitoring({ sandboxes }: { sandboxes: Sandbox[] }) {
-  const running = sandboxes.filter((s) => s.status === "running").length;
-  const sleeping = sandboxes.filter((s) => s.status === "sleeping").length;
-  const totalCost = sandboxes.reduce((sum, s) => sum + s.cost, 0);
-  const avgCpu = Math.round(
-    sandboxes.filter((s) => s.status === "running").reduce((sum, s) => sum + s.cpu, 0) / Math.max(1, running)
-  );
-  const concurrentLimit = 20;
+function Monitoring({ rows }: { rows: SandboxRow[] }) {
+  const running = rows.filter((s) => s.status === "running").length;
+  const paused = rows.filter((s) => s.status === "paused").length;
+  const totalCost = rows.reduce((sum, s) => sum + s.costUsd, 0);
 
   return (
     <>
       <div className="mt-7 grid grid-cols-4 gap-4">
-        <StatCard label="Running" labelRight={<StatusDot status="running" />} value={running} sub={<span className="text-neutral-500">{sleeping} sleeping</span>} />
+        <StatCard label="Running" labelRight={<StatusDot status="running" />} value={running} sub={<span className="text-neutral-500">{paused} paused</span>} />
         <StatCard
           label="Concurrent"
-          labelRight={<span className="text-[10px] font-bold uppercase tracking-wide text-neutral-500">Limit {concurrentLimit}</span>}
-          value={<><span>{running}</span><span className="text-[20px] font-normal text-neutral-600"> / {concurrentLimit}</span></>}
-          sub={<Progress value={(running / concurrentLimit) * 100} />}
+          labelRight={<span className="text-[10px] font-bold uppercase tracking-wide text-neutral-500">Limit {CONCURRENT_LIMIT}</span>}
+          value={<><span>{running}</span><span className="text-[20px] font-normal text-neutral-600"> / {CONCURRENT_LIMIT}</span></>}
+          sub={<Progress value={(running / CONCURRENT_LIMIT) * 100} />}
         />
-        <StatCard label="Avg CPU" value={`${avgCpu}%`} sub={<span className="text-neutral-500">running sandboxes</span>} />
-        <StatCard label="Cost today" value={money(totalCost)} sub={<span className="text-neutral-500">estimated from active runtime</span>} />
+        <StatCard label="Avg CPU" value="—" sub={<span className="text-neutral-500">metrics coming soon</span>} />
+        <StatCard label="Cost today" value={money(totalCost)} sub={<span className="text-neutral-500">estimated from runtime</span>} />
       </div>
 
       <div className="mt-4 rounded-xl border border-neutral-800 bg-neutral-950 p-6">
@@ -117,10 +218,8 @@ function Monitoring({ sandboxes }: { sandboxes: Sandbox[] }) {
           <div className="flex items-center gap-5">
             <h3 className="text-[14px] font-semibold text-white">Sandbox Activity</h3>
             <Legend color="#22C55E" label="running" />
-            <Legend color="#F59E0B" label="sleeping" />
-            <Legend color="#737373" label="stopped" />
+            <Legend color="#F59E0B" label="paused" />
           </div>
-          <RangeToggle />
         </div>
         <div className="mt-5">
           <SandboxActivityChart />
@@ -128,9 +227,336 @@ function Monitoring({ sandboxes }: { sandboxes: Sandbox[] }) {
       </div>
 
       <div className="mt-4 overflow-hidden rounded-xl border border-neutral-800">
-        <CompactRows sandboxes={sandboxes.filter((s) => s.status === "running").slice(0, 4)} />
+        <div className="flex items-center justify-between border-b border-neutral-800 bg-neutral-950 px-5 py-3">
+          <h3 className="text-[13px] font-semibold text-white">Currently running</h3>
+          <span className="text-[12px] text-neutral-500">{running} active</span>
+        </div>
+        {running === 0 ? (
+          <p className="bg-black px-5 py-8 text-center text-[13px] text-neutral-500">No running sandboxes.</p>
+        ) : (
+          <SandboxTable rows={rows.filter((s) => s.status === "running").slice(0, 5)} compact />
+        )}
       </div>
     </>
+  );
+}
+
+function SandboxList({
+  rows,
+  recentlyDeletedIds,
+  onAct,
+  pending,
+  onCreate,
+}: {
+  rows: SandboxRow[];
+  recentlyDeletedIds: Record<string, true>;
+  onAct: (id: string, optimistic: SandboxState, fn: (id: string) => Promise<{ error: string } | { success: true }>, onSuccess?: () => void) => void;
+  pending: boolean;
+  onCreate: () => void;
+}) {
+  const [filter, setFilter] = useState<Filter>("all");
+  const [query, setQuery] = useState("");
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return rows.filter((s) => {
+      const matchesFilter = filter === "all" || s.status === filter || recentlyDeletedIds[s.id];
+      const matchesQuery = !q || s.name.toLowerCase().includes(q) || s.id.toLowerCase().includes(q);
+      return matchesFilter && matchesQuery;
+    });
+  }, [filter, query, recentlyDeletedIds, rows]);
+
+  return (
+    <div className="mt-7">
+      <div className="flex items-center gap-3">
+        <div className="relative flex-1 max-w-md">
+          <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-500"><SearchIcon /></span>
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search by name or id..."
+            className="h-9 w-full rounded-lg border border-neutral-800 bg-neutral-950 pl-9 pr-3 text-[13px] text-white placeholder:text-neutral-500 focus:border-neutral-700 focus:outline-none"
+          />
+        </div>
+        <div className="flex items-center gap-1.5">
+          {FILTERS.map((f) => (
+            <button
+              key={f}
+              onClick={() => setFilter(f)}
+              className={`rounded-full px-3 py-1.5 text-[12px] capitalize transition-colors ${
+                filter === f ? "bg-neutral-800 text-white" : "text-neutral-400 hover:text-neutral-200"
+              }`}
+            >
+              {f}
+            </button>
+          ))}
+        </div>
+        <span className="ml-auto text-[12px] text-neutral-500 tabular-nums">{filtered.length} of {rows.length}</span>
+      </div>
+
+      <div className="mt-5 overflow-visible rounded-xl border border-neutral-800">
+        {rows.length === 0 ? (
+          <div className="bg-black px-5 py-16 text-center">
+            <p className="text-[14px] text-neutral-300">No sandboxes yet</p>
+            <p className="mt-1 text-[13px] text-neutral-500">Create your first sandbox to get started.</p>
+            <button onClick={onCreate} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2 text-[13px] font-semibold text-black hover:bg-neutral-200 transition-colors">
+              <PlusIcon /> Create sandbox
+            </button>
+          </div>
+        ) : (
+          <SandboxTable rows={filtered} onAct={onAct} pending={pending} />
+        )}
+      </div>
+
+      <LiveLogsPanel />
+    </div>
+  );
+}
+
+function SandboxTable({
+  rows,
+  compact = false,
+  onAct,
+  pending = false,
+}: {
+  rows: SandboxRow[];
+  compact?: boolean;
+  onAct?: (id: string, optimistic: SandboxState, fn: (id: string) => Promise<{ error: string } | { success: true }>, onSuccess?: () => void) => void;
+  pending?: boolean;
+}) {
+  return (
+    <table className="w-full">
+      <thead>
+        <tr className="border-b border-neutral-800 bg-neutral-950 text-left">
+          {["Sandbox", "Status", "Tier", "Resources", "Runtime", "Cost"].map((h, i) => (
+            <th key={h} className={`px-5 py-3 text-[10px] font-bold uppercase tracking-[0.08em] text-neutral-500 ${i >= 4 ? "text-right" : ""}`}>
+              {h}
+            </th>
+          ))}
+          {!compact && <th className="px-5 py-3" />}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((s) => (
+          <tr key={s.id} className="border-b border-neutral-900 bg-black align-middle last:border-0 hover:bg-neutral-950/70">
+            <td className="px-5 py-3.5">
+              <div className="text-[14px] font-semibold text-white">{s.name}</div>
+              <div className="font-mono text-[11px] text-neutral-500">{s.id}</div>
+            </td>
+            <td className="px-5 py-3.5">
+              <span className="inline-flex items-center gap-2 text-[13px] capitalize text-neutral-300">
+                <StatusDot status={s.status} />
+                {s.status}
+              </span>
+            </td>
+            <td className="px-5 py-3.5 text-[13px] capitalize text-neutral-300">{s.tier}</td>
+            <td className="px-5 py-3.5 font-mono text-[12px] text-neutral-400">{resourceLabel(s)}</td>
+            <td className="px-5 py-3.5 text-right text-[13px] tabular-nums text-white">
+              <div>{s.runtimeLabel}</div>
+              <div className="text-[11px] text-neutral-500">{s.lastActiveLabel}</div>
+            </td>
+            <td className="px-5 py-3.5 text-right">
+              <div className="text-[13px] tabular-nums text-white">{money(s.costUsd)}</div>
+              <div className="text-[11px] tabular-nums text-neutral-500">{money(s.rateUsdPerHour)}/hr</div>
+            </td>
+            {!compact && (
+              <td className="px-5 py-3.5 text-right">
+                {onAct && <RowActions s={s} onAct={onAct} pending={pending} />}
+              </td>
+            )}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function RowActions({
+  s,
+  onAct,
+  pending,
+}: {
+  s: SandboxRow;
+  onAct: (id: string, optimistic: SandboxState, fn: (id: string) => Promise<{ error: string } | { success: true }>, onSuccess?: () => void) => void;
+  pending: boolean;
+}) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const iconBtn = "inline-grid h-8 w-8 place-items-center rounded-md text-neutral-300 transition-colors hover:bg-neutral-900 hover:text-white disabled:opacity-40";
+
+  function confirmDelete() {
+    setConfirmOpen(false);
+    setMenuOpen(false);
+    onAct(s.id, "deleted", destroySandbox);
+  }
+
+  return (
+    <div className="relative flex h-full items-center justify-end gap-1">
+      {s.status === "running" && (
+        <button type="button" disabled={pending} onClick={() => onAct(s.id, "paused", pauseSandbox)} className={iconBtn} aria-label={`Pause ${s.name}`}>
+          <PauseIcon />
+        </button>
+      )}
+      {s.status === "paused" && (
+        <button type="button" disabled={pending} onClick={() => onAct(s.id, "running", resumeSandbox)} className={iconBtn} aria-label={`Resume ${s.name}`}>
+          <PlayIcon />
+        </button>
+      )}
+      {s.status !== "deleted" && (
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => setMenuOpen((open) => !open)}
+          aria-label={`More actions for ${s.name}`}
+          className={iconBtn}
+        >
+          <MoreIcon />
+        </button>
+      )}
+      {menuOpen && s.status !== "deleted" && (
+        <div className="absolute right-0 top-9 z-20 w-36 overflow-hidden rounded-lg border border-neutral-800 bg-neutral-950 py-1 text-left shadow-2xl shadow-black/40">
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => setConfirmOpen(true)}
+            className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12px] text-red-400 transition-colors hover:bg-red-500/10 disabled:opacity-40"
+          >
+            <TrashIcon />
+            Delete
+          </button>
+        </div>
+      )}
+      {confirmOpen && (
+        <DeleteConfirmModal
+          name={s.name}
+          pending={pending}
+          onCancel={() => setConfirmOpen(false)}
+          onConfirm={confirmDelete}
+        />
+      )}
+    </div>
+  );
+}
+
+function DeleteConfirmModal({
+  name,
+  pending,
+  onCancel,
+  onConfirm,
+}: {
+  name: string;
+  pending: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4" onClick={onCancel}>
+      <div className="w-full max-w-sm rounded-xl border border-neutral-800 bg-neutral-950 p-6 text-left" onClick={(e) => e.stopPropagation()}>
+        <h2 className="text-[17px] font-semibold text-white">Delete sandbox?</h2>
+        <p className="mt-2 text-[13px] leading-5 text-neutral-400">
+          This action can't be redone. The VM for <span className="font-medium text-white">{name}</span> will be destroyed.
+        </p>
+        <div className="mt-6 flex justify-end gap-3">
+          <button onClick={onCancel} className="rounded-lg border border-neutral-700 px-4 py-2 text-[13px] font-medium text-neutral-200 transition-colors hover:bg-neutral-900">
+            Cancel
+          </button>
+          <button
+            onClick={onConfirm}
+            disabled={pending}
+            className="rounded-lg bg-red-500 px-4 py-2 text-[13px] font-semibold text-white transition-colors hover:bg-red-400 disabled:opacity-50"
+          >
+            Delete
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CreateModal({ onClose, onCreated }: { onClose: () => void; onCreated: (row: SandboxRow) => void }) {
+  const [name, setName] = useState("");
+  const [idleTimeout, setIdleTimeout] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function submit() {
+    const trimmed = name.trim();
+    if (!trimmed) {
+      setErr("Name is required");
+      return;
+    }
+    setBusy(true);
+    setErr(null);
+    const res = await createSandbox({
+      name: trimmed,
+      idleTimeoutS: idleTimeout ? Number(idleTimeout) : undefined,
+    });
+    setBusy(false);
+    if ("error" in res) {
+      setErr(res.error);
+      return;
+    }
+    // Optimistic row from the backend response (DB row lands shortly after).
+    onCreated({
+      id: res.id,
+      name: trimmed,
+      status: "running",
+      tier: "—",
+      vcpus: 0,
+      memoryMb: 0,
+      diskGb: 0,
+      createdAt: new Date().toISOString(),
+      lastUsedAt: new Date().toISOString(),
+      expiresAt: null,
+      runtimeLabel: "0m",
+      runtimeMinutes: 0,
+      lastActiveLabel: "now",
+      costUsd: 0,
+      rateUsdPerHour: 0,
+    });
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4" onClick={onClose}>
+      <div className="w-full max-w-md rounded-xl border border-neutral-800 bg-neutral-950 p-6" onClick={(e) => e.stopPropagation()}>
+        <h2 className="text-[17px] font-semibold text-white">Create sandbox</h2>
+        <p className="mt-1 text-[13px] text-neutral-400">Spins up an isolated Linux microVM via the backend.</p>
+
+        <label className="mt-5 block text-[12px] font-medium text-neutral-400">Name</label>
+        <input
+          autoFocus
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && submit()}
+          placeholder="my-sandbox"
+          className="mt-1.5 h-10 w-full rounded-lg border border-neutral-800 bg-black px-3 text-[14px] text-white placeholder:text-neutral-600 focus:border-neutral-700 focus:outline-none"
+        />
+
+        <label className="mt-4 block text-[12px] font-medium text-neutral-400">Idle timeout (seconds) — optional</label>
+        <input
+          value={idleTimeout}
+          onChange={(e) => setIdleTimeout(e.target.value.replace(/[^0-9]/g, ""))}
+          placeholder="e.g. 300"
+          inputMode="numeric"
+          className="mt-1.5 h-10 w-full rounded-lg border border-neutral-800 bg-black px-3 text-[14px] text-white placeholder:text-neutral-600 focus:border-neutral-700 focus:outline-none"
+        />
+
+        {err && <p className="mt-3 text-[12.5px] text-red-400">{err}</p>}
+
+        <div className="mt-6 flex justify-end gap-3">
+          <button onClick={onClose} className="rounded-lg border border-neutral-700 px-4 py-2 text-[13px] font-medium text-neutral-200 hover:bg-neutral-900 transition-colors">
+            Cancel
+          </button>
+          <button
+            onClick={submit}
+            disabled={busy}
+            className="rounded-lg bg-white px-4 py-2 text-[13px] font-semibold text-black hover:bg-neutral-200 disabled:opacity-50 transition-colors"
+          >
+            {busy ? "Creating…" : "Create"}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -164,169 +590,16 @@ function Legend({ color, label }: { color: string; label: string }) {
   );
 }
 
-function RangeToggle() {
-  const ranges = ["1H", "6H", "24H", "30D"];
-  const [active, setActive] = useState("24H");
-
-  return (
-    <div className="flex items-center gap-1 rounded-lg border border-neutral-800 p-0.5">
-      {ranges.map((r) => (
-        <button
-          key={r}
-          onClick={() => setActive(r)}
-          className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
-            active === r ? "bg-neutral-800 text-white" : "text-neutral-500 hover:text-neutral-300"
-          }`}
-        >
-          {r}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-function SandboxList({ sandboxes }: { sandboxes: Sandbox[] }) {
-  const [filter, setFilter] = useState<Filter>("all");
-  const [query, setQuery] = useState("");
-
-  const rows = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return sandboxes.filter((sandbox) => {
-      const matchesFilter = filter === "all" || sandbox.status === filter;
-      const matchesQuery =
-        !q ||
-        sandbox.name.toLowerCase().includes(q) ||
-        sandbox.id.toLowerCase().includes(q) ||
-        sandbox.template.toLowerCase().includes(q) ||
-        sandbox.region.toLowerCase().includes(q);
-      return matchesFilter && matchesQuery;
-    });
-  }, [filter, query, sandboxes]);
-
-  return (
-    <div className="mt-7">
-      <div className="flex items-center gap-3">
-        <div className="relative flex-1 max-w-md">
-          <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-500"><SearchIcon /></span>
-          <input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search by name, id, template, region..."
-            className="h-9 w-full rounded-lg border border-neutral-800 bg-neutral-950 pl-9 pr-3 text-[13px] text-white placeholder:text-neutral-500 focus:border-neutral-700 focus:outline-none"
-          />
-        </div>
-        <div className="flex items-center gap-1.5">
-          {FILTERS.map((f) => (
-            <button
-              key={f}
-              onClick={() => setFilter(f)}
-              className={`rounded-full px-3 py-1.5 text-[12px] capitalize transition-colors ${
-                filter === f ? "bg-neutral-800 text-white" : "text-neutral-400 hover:text-neutral-200"
-              }`}
-            >
-              {f}
-            </button>
-          ))}
-        </div>
-        <span className="ml-auto text-[12px] text-neutral-500 tabular-nums">{rows.length} of {sandboxes.length}</span>
-      </div>
-
-      <div className="mt-5 overflow-hidden rounded-xl border border-neutral-800">
-        <SandboxTable sandboxes={rows} />
-      </div>
-
-      <LiveLogsPanel />
-    </div>
-  );
-}
-
-function CompactRows({ sandboxes }: { sandboxes: Sandbox[] }) {
-  return (
-    <div>
-      <div className="flex items-center justify-between border-b border-neutral-800 bg-neutral-950 px-5 py-3">
-        <h3 className="text-[13px] font-semibold text-white">Currently running</h3>
-        <span className="text-[12px] text-neutral-500">{sandboxes.length} active</span>
-      </div>
-      <SandboxTable sandboxes={sandboxes} compact />
-    </div>
-  );
-}
-
-function SandboxTable({ sandboxes, compact = false }: { sandboxes: Sandbox[]; compact?: boolean }) {
-  return (
-    <table className="w-full">
-      <thead>
-        <tr className="border-b border-neutral-800 bg-neutral-950 text-left">
-          {["Sandbox", "Status", "Template", "Region", "Runtime", "Usage", "Cost"].map((h, i) => (
-            <th
-              key={h}
-              className={`px-5 py-3 text-[10px] font-bold uppercase tracking-[0.08em] text-neutral-500 ${i >= 4 ? "text-right" : ""}`}
-            >
-              {h}
-            </th>
-          ))}
-          {!compact && <th className="w-12 px-5 py-3" />}
-        </tr>
-      </thead>
-      <tbody>
-        {sandboxes.map((sandbox) => (
-          <tr key={sandbox.id} className="border-b border-neutral-900 bg-black align-middle last:border-0 hover:bg-neutral-950/70">
-            <td className="px-5 py-3.5">
-              <div className="text-[14px] font-semibold text-white">{sandbox.name}</div>
-              <div className="font-mono text-[11px] text-neutral-500">{sandbox.id}</div>
-            </td>
-            <td className="px-5 py-3.5">
-              <span className="inline-flex items-center gap-2 text-[13px] text-neutral-300">
-                <StatusDot status={sandbox.status} />
-                {sandbox.status}
-              </span>
-            </td>
-            <td className="px-5 py-3.5 font-mono text-[12px] text-neutral-400">{sandbox.template}</td>
-            <td className="px-5 py-3.5 font-mono text-[12px] uppercase text-neutral-400">{sandbox.region}</td>
-            <td className="px-5 py-3.5 text-right text-[13px] tabular-nums text-white">
-              <div>{sandbox.runtime}</div>
-              <div className="text-[11px] text-neutral-500">{sandbox.lastActive}</div>
-            </td>
-            <td className="px-5 py-3.5 text-right">
-              <div className="ml-auto w-28 space-y-1">
-                <Meter label="CPU" value={sandbox.cpu} />
-                <Meter label="MEM" value={sandbox.memory} />
-              </div>
-            </td>
-            <td className="px-5 py-3.5 text-right">
-              <div className="text-[13px] tabular-nums text-white">{money(sandbox.cost)}</div>
-              <div className="text-[11px] tabular-nums text-neutral-500">{money(sandbox.rate)}/hr</div>
-            </td>
-            {!compact && (
-              <td className="px-5 py-3.5 text-right text-neutral-500">
-                <button className="rounded-md border border-neutral-800 px-2 py-1 text-[12px] text-neutral-300 hover:bg-neutral-900">Open</button>
-              </td>
-            )}
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-}
-
-function Meter({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="grid grid-cols-[28px_1fr_30px] items-center gap-2">
-      <span className="text-left font-mono text-[10px] text-neutral-600">{label}</span>
-      <span className="h-1 overflow-hidden rounded-full bg-neutral-800">
-        <span className="block h-full rounded-full bg-neutral-500" style={{ width: `${Math.min(100, Math.max(0, value))}%` }} />
-      </span>
-      <span className="text-right font-mono text-[10px] text-neutral-500">{value}%</span>
-    </div>
-  );
-}
-
-function StatusDot({ status }: { status: SandboxStatus }) {
+function StatusDot({ status }: { status: SandboxState }) {
   return <span className="h-1.5 w-1.5 rounded-full" style={{ background: STATUS_COLOR[status] }} />;
 }
 
-function DocIcon() {
-  return <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.5"><path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z" /></svg>;
+function RefreshIcon({ spinning }: { spinning?: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" className={`h-4 w-4 ${spinning ? "animate-spin" : ""}`} fill="none" stroke="currentColor" strokeWidth="1.5">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M16.023 9.348h4.992V4.356M3 12a9 9 0 0 1 15.51-6.15l2.51 2.42M3.985 14.652h-4.992M21 12a9 9 0 0 1-15.51 6.15l-2.51-2.42" transform="translate(0.5 0)" />
+    </svg>
+  );
 }
 function PlusIcon() {
   return <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" /></svg>;
@@ -339,4 +612,16 @@ function ListIcon() {
 }
 function SearchIcon() {
   return <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.5"><path strokeLinecap="round" strokeLinejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z" /></svg>;
+}
+function PlayIcon() {
+  return <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8"><path strokeLinecap="round" strokeLinejoin="round" d="M6.75 5.75v12.5L18 12 6.75 5.75Z" /></svg>;
+}
+function PauseIcon() {
+  return <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8"><path strokeLinecap="round" strokeLinejoin="round" d="M8.25 5.75v12.5M15.75 5.75v12.5" /></svg>;
+}
+function MoreIcon() {
+  return <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.7" /><circle cx="12" cy="12" r="1.7" /><circle cx="19" cy="12" r="1.7" /></svg>;
+}
+function TrashIcon() {
+  return <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.7"><path strokeLinecap="round" strokeLinejoin="round" d="M4.75 7h14.5M9.25 7V5.5c0-.7.55-1.25 1.25-1.25h3c.7 0 1.25.55 1.25 1.25V7m-8.5 0 .75 12.25c.05.85.6 1.25 1.4 1.25h7.2c.8 0 1.35-.4 1.4-1.25L17.75 7M10 10.75v5.5M14 10.75v5.5" /></svg>;
 }
