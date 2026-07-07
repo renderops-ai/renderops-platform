@@ -136,13 +136,17 @@ async function backendCall(
   if (!base) return { ok: false, status: 0, data: null, error: "API base URL not configured" };
 
   const supabase = await createClient();
+  // getUser() validates and refreshes an expired token; getSession() alone does
+  // not — so call it first to avoid ever sending a stale token to the backend.
+  await supabase.auth.getUser();
   const {
     data: { session },
   } = await supabase.auth.getSession();
   if (!session) return { ok: false, status: 401, data: null, error: "Unauthorized" };
 
+  const url = `${base}${path}`;
   try {
-    const res = await fetch(`${base}${path}`, {
+    const res = await fetch(url, {
       ...init,
       headers: {
         Authorization: `Bearer ${session.access_token}`,
@@ -155,15 +159,29 @@ async function backendCall(
     const text = await res.text();
     const data = text ? safeJson(text) : null;
     if (!res.ok) {
-      let msg = `Backend error (${res.status})`;
+      // Identify who actually responded: our Go app tags `x-request-id`,
+      // Cloudflare tags `cf-ray`. This distinguishes "backend forbade it" from
+      // "an edge/proxy blocked it before reaching the backend".
+      const reqId = res.headers.get("x-request-id");
+      const cfRay = res.headers.get("cf-ray");
+      const source = reqId ? "backend" : cfRay ? "edge/cloudflare" : "unknown";
+      console.error("[backendCall] non-OK", {
+        url, status: res.status, source, reqId, cfRay,
+        server: res.headers.get("server"), body: text.slice(0, 300),
+      });
+
+      let msg = `Request failed (${res.status})`;
       if (data && typeof data === "object" && "error" in data) {
         msg = String((data as Record<string, unknown>).error);
+      } else if (text.trim()) {
+        msg = text.trim().slice(0, 200);
       }
-      return { ok: false, status: res.status, data, error: msg };
+      return { ok: false, status: res.status, data, error: `${msg} [${res.status} · ${source}${reqId ? ` · req ${reqId}` : ""}]` };
     }
     return { ok: true, status: res.status, data };
   } catch (err) {
-    return { ok: false, status: 0, data: null, error: err instanceof Error ? err.message : "Network error" };
+    console.error("[backendCall] fetch threw", { url, err: err instanceof Error ? err.message : err });
+    return { ok: false, status: 0, data: null, error: err instanceof Error ? `Network error: ${err.message}` : "Network error" };
   }
 }
 
