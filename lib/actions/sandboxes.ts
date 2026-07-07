@@ -132,7 +132,7 @@ async function backendCall(
   path: string,
   init: RequestInit
 ): Promise<{ ok: boolean; status: number; data: unknown; error?: string }> {
-  const base = process.env.NEXT_PUBLIC_API_BASE_URL;
+  const base = process.env.API_BASE_URL;
   if (!base) return { ok: false, status: 0, data: null, error: "API base URL not configured" };
 
   const supabase = await createClient();

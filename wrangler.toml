@@ -9,6 +9,10 @@ compatibility_flags = ["nodejs_compat"]
 # which surfaces DNS conflicts clearly.)
 workers_dev = true
 
+# Server-only runtime vars (OpenNext maps these to process.env for server code).
+[vars]
+API_BASE_URL = "http://20.228.220.165:8080"
+
 [assets]
 directory = ".open-next/assets"
 binding = "ASSETS"
