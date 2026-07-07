@@ -1,5 +1,5 @@
-import { PagePlaceholder } from "@/components/dashboard/PagePlaceholder";
+import { TemplatesScreen } from "@/components/dashboard/templates/TemplatesScreen";
 
 export default function TemplatesPage() {
-  return <PagePlaceholder title="Templates" subtitle="Base images your sandboxes boot from, and where they can run." />;
+  return <TemplatesScreen />;
 }

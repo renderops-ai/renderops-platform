@@ -1,9 +1,19 @@
 "use client";
 
 import { Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, LineChart } from "recharts";
-import { RESOURCE_META, COST_WEIGHT, TREND, type ResourceKey, type UsageRange } from "./usageData";
+import { RESOURCE_META } from "./usageData";
+import type { TrendPoint, UsageResource } from "@/lib/actions/usageMeters";
 
 type Metric = "usage" | "cost";
+
+// Map a TrendPoint to { label, cpu, ram, disk } for the active metric.
+function toSeries(points: TrendPoint[], metric: Metric) {
+  return points.map((p) =>
+    metric === "usage"
+      ? { label: p.label, cpu: p.cpuUsage, ram: p.ramUsage, disk: p.diskUsage }
+      : { label: p.label, cpu: p.cpuCost, ram: p.ramCost, disk: p.diskCost }
+  );
+}
 
 function TrendTooltip({ active, payload, label, metric }: any) {
   if (!active || !payload?.length) return null;
@@ -16,7 +26,7 @@ function TrendTooltip({ active, payload, label, metric }: any) {
             <span className="h-0.5 w-3 rounded-full" style={{ background: p.stroke }} />
             <span className="text-neutral-400">{p.name}</span>
             <span className="ml-auto font-semibold tabular-nums text-white">
-              {metric === "cost" ? `$${Number(p.value).toFixed(3)}` : `${p.value}%`}
+              {metric === "cost" ? `$${Number(p.value).toFixed(3)}` : `${Number(p.value).toFixed(2)}h`}
             </span>
           </div>
         ))}
@@ -26,28 +36,16 @@ function TrendTooltip({ active, payload, label, metric }: any) {
 }
 
 export function UsageTrendChart({
-  range,
+  points,
   metric,
   visible,
 }: {
-  range: UsageRange;
+  points: TrendPoint[];
   metric: Metric;
-  visible: Record<ResourceKey, boolean>;
+  visible: Record<UsageResource, boolean>;
 }) {
-  const data = TREND[range].map((point) => {
-    if (metric === "usage") return point;
-    // Cost view: scale each resource's percent by its dollar weight.
-    return {
-      label: point.label,
-      cpu: +(point.cpu * COST_WEIGHT.cpu / 100).toFixed(4),
-      memory: +(point.memory * COST_WEIGHT.memory / 100).toFixed(4),
-      gpu: +(point.gpu * COST_WEIGHT.gpu / 100).toFixed(4),
-      storage: +(point.storage * COST_WEIGHT.storage / 100).toFixed(4),
-      network: +(point.network * COST_WEIGHT.network / 100).toFixed(4),
-    };
-  });
-
-  const isUsage = metric === "usage";
+  const data = toSeries(points, metric);
+  const isCost = metric === "cost";
 
   return (
     <ResponsiveContainer width="100%" height={300}>
@@ -63,27 +61,16 @@ export function UsageTrendChart({
           tickMargin={10}
         />
         <YAxis
-          domain={isUsage ? [0, 100] : [0, "auto"]}
-          ticks={isUsage ? [0, 25, 50, 75, 100] : undefined}
-          tickFormatter={(v) => (isUsage ? `${v}%` : `$${Number(v).toFixed(2)}`)}
+          tickFormatter={(v) => (isCost ? `$${Number(v).toFixed(2)}` : `${Number(v).toFixed(1)}h`)}
           tick={{ fill: "#52525B", fontSize: 11 }}
           tickLine={false}
           axisLine={false}
-          width={48}
+          width={52}
         />
         <Tooltip content={<TrendTooltip metric={metric} />} cursor={{ stroke: "#404040", strokeWidth: 1 }} />
         {RESOURCE_META.map((r) =>
           visible[r.key] ? (
-            <Line
-              key={r.key}
-              type="monotone"
-              dataKey={r.key}
-              name={r.label}
-              stroke={r.color}
-              strokeWidth={1.75}
-              dot={false}
-              activeDot={{ r: 3, fill: r.color }}
-            />
+            <Line key={r.key} type="monotone" dataKey={r.key} name={r.label} stroke={r.color} strokeWidth={1.75} dot={false} activeDot={{ r: 3, fill: r.color }} />
           ) : null
         )}
       </LineChart>

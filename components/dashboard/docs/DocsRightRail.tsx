@@ -4,12 +4,14 @@ import { useEffect, useState } from "react";
 import { CopyButton } from "./CopyButton";
 import { IconBolt } from "./icons";
 import { ON_THIS_PAGE } from "./docsData";
+import { useDocsAgent } from "./agent/DocsAgentContext";
 
 const QUICK_REF = `npm install @renderops/sdk
 export RENDEROPS_API_KEY=rk_live_...`;
 
 export function DocsRightRail({ scrollRootId }: { scrollRootId: string }) {
   const [activeId, setActiveId] = useState(ON_THIS_PAGE[0]?.id ?? "");
+  const { openEmpty } = useDocsAgent();
 
   // Scroll-spy: highlight the section currently in view within the scroll container.
   useEffect(() => {
@@ -41,7 +43,10 @@ export function DocsRightRail({ scrollRootId }: { scrollRootId: string }) {
     <aside className="w-[300px] shrink-0 border-l border-neutral-800 px-6 py-8">
       <div className="sticky top-0 space-y-7">
         {/* Ask agent */}
-        <div className="rounded-xl border border-neutral-800 bg-neutral-900/50 p-4">
+        <button
+          onClick={openEmpty}
+          className="w-full rounded-xl border border-neutral-800 bg-neutral-900/50 p-4 text-left transition-colors hover:border-neutral-700 hover:bg-neutral-900"
+        >
           <div className="flex items-center gap-2">
             <span className="text-green-500">
               <IconBolt className="h-4 w-4" />
@@ -51,7 +56,7 @@ export function DocsRightRail({ scrollRootId }: { scrollRootId: string }) {
           <p className="mt-1.5 text-[12.5px] leading-[1.5] text-neutral-400">
             Get instant help with any question
           </p>
-        </div>
+        </button>
 
         {/* Quick reference */}
         <div>

@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import type { RealtimeChannel } from "@supabase/supabase-js";
+import { createClient } from "@/lib/supabase/client";
 import {
   createSandbox,
   pauseSandbox,
@@ -38,7 +40,7 @@ function resourceLabel(s: SandboxRow) {
   return parts.join(" · ");
 }
 
-export function SandboxesScreen({ sandboxes }: { sandboxes: SandboxRow[] }) {
+export function SandboxesScreen({ sandboxes, userId }: { sandboxes: SandboxRow[]; userId: string }) {
   const [tab, setTab] = useState<"monitoring" | "list">("monitoring");
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -48,11 +50,36 @@ export function SandboxesScreen({ sandboxes }: { sandboxes: SandboxRow[] }) {
   const [created, setCreated] = useState<SandboxRow[]>([]);
   const [hiddenIds, setHiddenIds] = useState<Record<string, true>>({});
   const [recentlyDeletedIds, setRecentlyDeletedIds] = useState<Record<string, true>>({});
+  const [busyIds, setBusyIds] = useState<Record<string, true>>({});
   const [error, setError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const hideTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
 
   const serverIds = useMemo(() => new Set(sandboxes.map((s) => s.id)), [sandboxes]);
+
+  // Live-sync: when the sandboxes table changes out-of-band (e.g. someone runs
+  // the sandbox via the SDK), Supabase Realtime pushes the change and we do a
+  // debounced refresh — no polling, so paused→running reflects automatically.
+  useEffect(() => {
+    if (!userId) return;
+    const supabase = createClient();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const channel = supabase
+      .channel(`sandboxes_${userId}`)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "sandboxes", filter: `user_id=eq.${userId}` },
+        () => {
+          if (timer) clearTimeout(timer);
+          timer = setTimeout(() => router.refresh(), 300);
+        }
+      )
+      .subscribe();
+    return () => {
+      if (timer) clearTimeout(timer);
+      supabase.removeChannel(channel);
+    };
+  }, [userId, router]);
 
   // When fresh server data arrives, clear an override only once the server
   // confirms the same status, and drop optimistic rows the DB now has.
@@ -104,6 +131,7 @@ export function SandboxesScreen({ sandboxes }: { sandboxes: SandboxRow[] }) {
       setRecentlyDeletedIds((prev) => ({ ...prev, [id]: true }));
     }
     setOverrides((o) => ({ ...o, [id]: optimistic }));
+    setBusyIds((b) => ({ ...b, [id]: true }));
     startTransition(async () => {
       const r = await fn(id);
       if ("error" in r) {
@@ -124,6 +152,11 @@ export function SandboxesScreen({ sandboxes }: { sandboxes: SandboxRow[] }) {
         if (optimistic === "deleted") hideDeletedRow(id);
         onSuccess?.();
       }
+      setBusyIds((b) => {
+        const n = { ...b };
+        delete n[id];
+        return n;
+      });
       if (optimistic !== "deleted") router.refresh();
     });
   }
@@ -172,7 +205,7 @@ export function SandboxesScreen({ sandboxes }: { sandboxes: SandboxRow[] }) {
       {tab === "monitoring" ? (
         <Monitoring rows={rows} />
       ) : (
-        <SandboxList rows={rows} recentlyDeletedIds={recentlyDeletedIds} onAct={act} pending={isPending} onCreate={() => setModalOpen(true)} />
+        <SandboxList rows={rows} recentlyDeletedIds={recentlyDeletedIds} busyIds={busyIds} onAct={act} pending={isPending} onCreate={() => setModalOpen(true)} />
       )}
 
       {modalOpen && <CreateModal onClose={() => setModalOpen(false)} onCreated={onCreated} />}
@@ -244,12 +277,14 @@ function Monitoring({ rows }: { rows: SandboxRow[] }) {
 function SandboxList({
   rows,
   recentlyDeletedIds,
+  busyIds,
   onAct,
   pending,
   onCreate,
 }: {
   rows: SandboxRow[];
   recentlyDeletedIds: Record<string, true>;
+  busyIds: Record<string, true>;
   onAct: (id: string, optimistic: SandboxState, fn: (id: string) => Promise<{ error: string } | { success: true }>, onSuccess?: () => void) => void;
   pending: boolean;
   onCreate: () => void;
@@ -304,11 +339,11 @@ function SandboxList({
             </button>
           </div>
         ) : (
-          <SandboxTable rows={filtered} onAct={onAct} pending={pending} />
+          <SandboxTable rows={filtered} onAct={onAct} pending={pending} busyIds={busyIds} />
         )}
       </div>
 
-      <LiveLogsPanel />
+      <LiveLogsPanel sandboxes={rows} />
     </div>
   );
 }
@@ -318,11 +353,13 @@ function SandboxTable({
   compact = false,
   onAct,
   pending = false,
+  busyIds = {},
 }: {
   rows: SandboxRow[];
   compact?: boolean;
   onAct?: (id: string, optimistic: SandboxState, fn: (id: string) => Promise<{ error: string } | { success: true }>, onSuccess?: () => void) => void;
   pending?: boolean;
+  busyIds?: Record<string, true>;
 }) {
   return (
     <table className="w-full">
@@ -361,7 +398,7 @@ function SandboxTable({
             </td>
             {!compact && (
               <td className="px-5 py-3.5 text-right">
-                {onAct && <RowActions s={s} onAct={onAct} pending={pending} />}
+                {onAct && <RowActions s={s} onAct={onAct} pending={pending} busy={!!busyIds[s.id]} />}
               </td>
             )}
           </tr>
@@ -375,10 +412,12 @@ function RowActions({
   s,
   onAct,
   pending,
+  busy,
 }: {
   s: SandboxRow;
   onAct: (id: string, optimistic: SandboxState, fn: (id: string) => Promise<{ error: string } | { success: true }>, onSuccess?: () => void) => void;
   pending: boolean;
+  busy: boolean;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -388,6 +427,15 @@ function RowActions({
     setConfirmOpen(false);
     setMenuOpen(false);
     onAct(s.id, "deleted", destroySandbox);
+  }
+
+  // While this row's action is in flight, show a spinner in place of the buttons.
+  if (busy) {
+    return (
+      <div className="flex h-full items-center justify-end gap-1">
+        <span className="inline-grid h-8 w-8 place-items-center text-neutral-400"><SpinnerIcon /></span>
+      </div>
+    );
   }
 
   return (
@@ -550,8 +598,9 @@ function CreateModal({ onClose, onCreated }: { onClose: () => void; onCreated: (
           <button
             onClick={submit}
             disabled={busy}
-            className="rounded-lg bg-white px-4 py-2 text-[13px] font-semibold text-black hover:bg-neutral-200 disabled:opacity-50 transition-colors"
+            className="inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2 text-[13px] font-semibold text-black hover:bg-neutral-200 disabled:opacity-70 transition-colors"
           >
+            {busy && <SpinnerIcon />}
             {busy ? "Creating…" : "Create"}
           </button>
         </div>
@@ -603,6 +652,9 @@ function RefreshIcon({ spinning }: { spinning?: boolean }) {
 }
 function PlusIcon() {
   return <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" /></svg>;
+}
+function SpinnerIcon() {
+  return <svg viewBox="0 0 24 24" className="h-4 w-4 animate-spin" fill="none" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" d="M12 3a9 9 0 1 0 9 9" /></svg>;
 }
 function BoltIcon() {
   return <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.5"><path strokeLinecap="round" strokeLinejoin="round" d="m3.75 13.5 10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75Z" /></svg>;
