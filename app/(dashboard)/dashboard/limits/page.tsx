@@ -1,5 +1,10 @@
-import { PagePlaceholder } from "@/components/dashboard/PagePlaceholder";
+import { LimitsScreen } from "@/components/dashboard/limits/LimitsScreen";
+import { createClient } from "@/lib/supabase/server";
 
-export default function LimitsPage() {
-  return <PagePlaceholder title="Limits" subtitle="Hard stops and alerts so a runaway agent never becomes a surprise invoice." />;
+export default async function LimitsPage() {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  return <LimitsScreen userEmail={user?.email ?? ""} />;
 }

@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { StatusBar } from "@/components/dashboard/StatusBar";
 import { DocsSidebar } from "./DocsSidebar";
 import { DocsTopBar } from "./DocsTopBar";
 import { DocsContent } from "./DocsContent";
@@ -53,7 +52,6 @@ export function DocsShell({ email, tier }: { email: string; tier: string }) {
               <DocsRightRail scrollRootId={SCROLL_ID} />
             </div>
           </main>
-          <StatusBar />
         </div>
         <AgentChatPanel />
       </div>
