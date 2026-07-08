@@ -10,8 +10,9 @@ compatibility_flags = ["nodejs_compat"]
 workers_dev = true
 
 # Server-only runtime vars (OpenNext maps these to process.env for server code).
+# Must be a hostname, not a raw IP — Cloudflare Workers reject raw-IP fetch (err 1003).
 [vars]
-API_BASE_URL = "http://20.228.220.165:8080"
+API_BASE_URL = "http://api.renderops.com:8080"
 
 [assets]
 directory = ".open-next/assets"
