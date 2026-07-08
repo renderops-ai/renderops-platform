@@ -132,6 +132,61 @@ html[data-theme="light"] {
   }
 }
 
+/* ── Light theme overrides ────────────────────────────────────────────────────── */
+/* Remaps hardcoded dark Tailwind utilities used throughout the dashboard.
+   Components stay untouched; these selectors win via specificity. */
+
+html[data-theme="light"] { color-scheme: light; }
+
+/* Backgrounds */
+html[data-theme="light"] .bg-black       { background-color: #f7f7f7 !important; }
+html[data-theme="light"] .bg-neutral-950 { background-color: #ffffff !important; }
+html[data-theme="light"] .bg-neutral-900 { background-color: #f0f0f0 !important; }
+html[data-theme="light"] .bg-neutral-800 { background-color: #e5e5e5 !important; }
+html[data-theme="light"] .bg-neutral-700 { background-color: #d4d4d4 !important; }
+html[data-theme="light"] .bg-neutral-600 { background-color: #c4c4c4 !important; }
+html[data-theme="light"] .bg-neutral-500 { background-color: #a3a3a3 !important; }
+
+/* Borders */
+html[data-theme="light"] .border-neutral-800 { border-color: #e5e5e5 !important; }
+html[data-theme="light"] .border-neutral-900 { border-color: #ebebeb !important; }
+html[data-theme="light"] .border-neutral-700 { border-color: #d4d4d4 !important; }
+html[data-theme="light"] .border-neutral-600 { border-color: #c4c4c4 !important; }
+html[data-theme="light"] .border-zinc-800    { border-color: #e5e5e5 !important; }
+html[data-theme="light"] .border-zinc-700    { border-color: #d4d4d4 !important; }
+
+/* Text */
+html[data-theme="light"] .text-white       { color: #0d0d0d !important; }
+html[data-theme="light"] .text-neutral-200 { color: #262626 !important; }
+html[data-theme="light"] .text-neutral-300 { color: #404040 !important; }
+html[data-theme="light"] .text-neutral-400 { color: #525252 !important; }
+html[data-theme="light"] .text-neutral-500 { color: #737373 !important; }
+html[data-theme="light"] .text-neutral-600 { color: #8a8a8a !important; }
+html[data-theme="light"] .text-neutral-700 { color: #a3a3a3 !important; }
+html[data-theme="light"] .text-zinc-300    { color: #404040 !important; }
+html[data-theme="light"] .text-zinc-600    { color: #8a8a8a !important; }
+
+/* Hover: backgrounds */
+html[data-theme="light"] .hover\:bg-neutral-950:hover { background-color: #ebebeb !important; }
+html[data-theme="light"] .hover\:bg-neutral-900:hover { background-color: #e8e8e8 !important; }
+html[data-theme="light"] .hover\:bg-neutral-800:hover { background-color: #dcdcdc !important; }
+
+/* Hover: text */
+html[data-theme="light"] .hover\:text-neutral-300:hover { color: #262626 !important; }
+html[data-theme="light"] .hover\:text-neutral-200:hover { color: #1a1a1a !important; }
+html[data-theme="light"] .hover\:text-neutral-400:hover { color: #404040 !important; }
+html[data-theme="light"] .hover\:border-neutral-700:hover { border-color: #c4c4c4 !important; }
+
+/* Primary action buttons (bg-white / text-black) → invert in light mode for contrast */
+html[data-theme="light"] .bg-white                      { background-color: #0d0d0d !important; }
+html[data-theme="light"] .text-black                    { color: #ffffff !important; }
+html[data-theme="light"] .hover\:bg-neutral-200:hover   { background-color: #2a2a2a !important; }
+
+/* Log/terminal areas — intentionally keep dark even in light mode */
+html[data-theme="light"] .font-mono.bg-black,
+html[data-theme="light"] pre.bg-black,
+html[data-theme="light"] code.bg-black { background-color: #1a1a1a !important; }
+
 /* ── Base ─────────────────────────────────────────────────────────────────────── */
 
 body {
