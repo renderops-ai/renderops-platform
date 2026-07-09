@@ -26,7 +26,14 @@ export type SandboxRow = {
   rateUsdPerHour: number;
 };
 
-export type CreateSandboxInput = { name: string; idleTimeoutS?: number };
+export type SandboxResources = { vcpus: number; memoryMb: number; diskGb: number };
+export type CreateSandboxInput = {
+  name: string;
+  resources?: SandboxResources;
+  internet?: boolean;
+  idleTimeoutS?: number;
+  maxLifetimeS?: number;
+};
 export type CreateSandboxResult =
   | { error: string }
   | { id: string; state: string };
@@ -198,7 +205,16 @@ export async function createSandbox(input: CreateSandboxInput): Promise<CreateSa
   if (!name) return { error: "Name is required" };
 
   const body: Record<string, unknown> = { name };
+  if (input.resources) {
+    body.resources = {
+      vcpus: input.resources.vcpus,
+      memory_mb: input.resources.memoryMb,
+      disk_gb: input.resources.diskGb,
+    };
+  }
+  if (input.internet !== undefined) body.network = { internet: input.internet };
   if (input.idleTimeoutS && input.idleTimeoutS > 0) body.idle_timeout_s = input.idleTimeoutS;
+  if (input.maxLifetimeS && input.maxLifetimeS > 0) body.max_lifetime_s = input.maxLifetimeS;
 
   const res = await backendCall("/session", { method: "POST", body: JSON.stringify(body) });
   if (!res.ok) return { error: res.error ?? "Failed to create sandbox" };

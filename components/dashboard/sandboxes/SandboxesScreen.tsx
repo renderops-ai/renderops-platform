@@ -11,6 +11,7 @@ import {
   destroySandbox,
   type SandboxRow,
   type SandboxState,
+  type SandboxResources,
 } from "@/lib/actions/sandboxes";
 import { SandboxActivityChart } from "./SandboxActivityChart";
 import { LiveLogsPanel } from "./LiveLogsPanel";
@@ -208,7 +209,7 @@ export function SandboxesScreen({ sandboxes, userId }: { sandboxes: SandboxRow[]
         <SandboxList rows={rows} recentlyDeletedIds={recentlyDeletedIds} busyIds={busyIds} onAct={act} pending={isPending} onCreate={() => setModalOpen(true)} />
       )}
 
-      {modalOpen && <CreateModal onClose={() => setModalOpen(false)} onCreated={onCreated} />}
+      {modalOpen && <CreatePanel onClose={() => setModalOpen(false)} onCreated={onCreated} />}
     </div>
   );
 }
@@ -521,38 +522,66 @@ function DeleteConfirmModal({
   );
 }
 
-function CreateModal({ onClose, onCreated }: { onClose: () => void; onCreated: (row: SandboxRow) => void }) {
+// ── Resource presets ───────────────────────────────────────────────────────────
+const PRESETS: { label: string; sub: string; resources: SandboxResources }[] = [
+  { label: "Small",  sub: "1 vCPU · 512 MB · 10 GB",  resources: { vcpus: 1, memoryMb: 512,  diskGb: 10 } },
+  { label: "Medium", sub: "2 vCPU · 1 GB · 20 GB",    resources: { vcpus: 2, memoryMb: 1024, diskGb: 20 } },
+  { label: "Large",  sub: "4 vCPU · 2 GB · 50 GB",    resources: { vcpus: 4, memoryMb: 2048, diskGb: 50 } },
+];
+
+function secsLabel(s: number): string {
+  if (s <= 0) return "";
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  return m % 60 === 0 ? `${h}h` : `${h}h ${m % 60}m`;
+}
+
+function CreatePanel({ onClose, onCreated }: { onClose: () => void; onCreated: (row: SandboxRow) => void }) {
   const [name, setName] = useState("");
-  const [idleTimeout, setIdleTimeout] = useState("");
+  const [preset, setPreset] = useState(1); // default: Medium
+  const [vcpus, setVcpus] = useState("2");
+  const [memoryMb, setMemoryMb] = useState("1024");
+  const [diskGb, setDiskGb] = useState("20");
+  const [internet, setInternet] = useState(true);
+  const [idleTimeout, setIdleTimeout] = useState("600");
+  const [maxLifetime, setMaxLifetime] = useState("3600");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
+  function applyPreset(idx: number) {
+    setPreset(idx);
+    const p = PRESETS[idx].resources;
+    setVcpus(String(p.vcpus));
+    setMemoryMb(String(p.memoryMb));
+    setDiskGb(String(p.diskGb));
+  }
+
+  function onResourceChange() { setPreset(-1); }
+
   async function submit() {
     const trimmed = name.trim();
-    if (!trimmed) {
-      setErr("Name is required");
-      return;
-    }
+    if (!trimmed) { setErr("Name is required"); return; }
     setBusy(true);
     setErr(null);
     const res = await createSandbox({
       name: trimmed,
-      idleTimeoutS: idleTimeout ? Number(idleTimeout) : undefined,
+      resources: { vcpus: Number(vcpus) || 2, memoryMb: Number(memoryMb) || 1024, diskGb: Number(diskGb) || 20 },
+      internet,
+      idleTimeoutS: Number(idleTimeout) || undefined,
+      maxLifetimeS: Number(maxLifetime) || undefined,
     });
     setBusy(false);
-    if ("error" in res) {
-      setErr(res.error);
-      return;
-    }
-    // Optimistic row from the backend response (DB row lands shortly after).
+    if ("error" in res) { setErr(res.error); return; }
     onCreated({
       id: res.id,
       name: trimmed,
       status: "running",
       tier: "—",
-      vcpus: 0,
-      memoryMb: 0,
-      diskGb: 0,
+      vcpus: Number(vcpus) || 2,
+      memoryMb: Number(memoryMb) || 1024,
+      diskGb: Number(diskGb) || 20,
       createdAt: new Date().toISOString(),
       lastUsedAt: new Date().toISOString(),
       expiresAt: null,
@@ -564,49 +593,177 @@ function CreateModal({ onClose, onCreated }: { onClose: () => void; onCreated: (
     });
   }
 
+  const idleSecs = Number(idleTimeout);
+  const maxSecs = Number(maxLifetime);
+
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4" onClick={onClose}>
-      <div className="w-full max-w-md rounded-xl border border-neutral-800 bg-neutral-950 p-6" onClick={(e) => e.stopPropagation()}>
-        <h2 className="text-[17px] font-semibold text-white">Create sandbox</h2>
-        <p className="mt-1 text-[13px] text-neutral-400">Spins up an isolated Linux microVM via the backend.</p>
+    <>
+      {/* Backdrop */}
+      <div className="fixed inset-0 z-40 bg-black/50" onClick={onClose} />
 
-        <label className="mt-5 block text-[12px] font-medium text-neutral-400">Name</label>
-        <input
-          autoFocus
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && submit()}
-          placeholder="my-sandbox"
-          className="mt-1.5 h-10 w-full rounded-lg border border-neutral-800 bg-black px-3 text-[14px] text-white placeholder:text-neutral-600 focus:border-neutral-700 focus:outline-none"
-        />
+      {/* Slide-over panel */}
+      <div className="fixed inset-y-0 right-0 z-50 flex w-full max-w-[440px] flex-col border-l border-neutral-800 bg-neutral-950 shadow-2xl">
+        {/* Header */}
+        <div className="flex h-14 shrink-0 items-center justify-between border-b border-neutral-800 px-6">
+          <h2 className="text-[16px] font-semibold text-white">Create Sandbox</h2>
+          <button onClick={onClose} className="grid h-7 w-7 place-items-center rounded-md text-neutral-400 hover:bg-neutral-800 hover:text-white transition-colors">
+            <XIcon />
+          </button>
+        </div>
 
-        <label className="mt-4 block text-[12px] font-medium text-neutral-400">Idle timeout (seconds) — optional</label>
-        <input
-          value={idleTimeout}
-          onChange={(e) => setIdleTimeout(e.target.value.replace(/[^0-9]/g, ""))}
-          placeholder="e.g. 300"
-          inputMode="numeric"
-          className="mt-1.5 h-10 w-full rounded-lg border border-neutral-800 bg-black px-3 text-[14px] text-white placeholder:text-neutral-600 focus:border-neutral-700 focus:outline-none"
-        />
+        {/* Body — scrollable */}
+        <div className="flex-1 overflow-y-auto px-6 py-6 space-y-7">
 
-        {err && <p className="mt-3 text-[12.5px] text-red-400">{err}</p>}
+          {/* Name */}
+          <div>
+            <PanelLabel>Name</PanelLabel>
+            <input
+              autoFocus
+              value={name}
+              onChange={(e) => setName(e.target.value.replace(/[^a-z0-9-]/g, ""))}
+              onKeyDown={(e) => e.key === "Enter" && !busy && submit()}
+              placeholder="my-sandbox"
+              className="mt-2 h-10 w-full rounded-lg border border-neutral-800 bg-black px-3 text-[14px] text-white placeholder:text-neutral-600 focus:border-neutral-700 focus:outline-none transition-colors"
+            />
+            <p className="mt-1.5 text-[11.5px] text-neutral-600">Lowercase letters, numbers, hyphens. Optional — ID used if blank.</p>
+          </div>
 
-        <div className="mt-6 flex justify-end gap-3">
+          {/* Resources */}
+          <div>
+            <PanelLabel>Resources</PanelLabel>
+            <div className="mt-2 grid grid-cols-3 gap-2">
+              {PRESETS.map((p, i) => (
+                <button
+                  key={p.label}
+                  onClick={() => applyPreset(i)}
+                  className={`rounded-lg border px-3 py-2.5 text-left transition-colors ${
+                    preset === i
+                      ? "border-green-500/50 bg-green-500/10 text-white"
+                      : "border-neutral-800 bg-black text-neutral-400 hover:border-neutral-700 hover:text-white"
+                  }`}
+                >
+                  <div className="text-[13px] font-semibold">{p.label}</div>
+                  <div className="mt-0.5 text-[10.5px] leading-[1.4] text-neutral-500">{p.sub}</div>
+                </button>
+              ))}
+            </div>
+            <div className="mt-3 grid grid-cols-3 gap-2">
+              <ResourceInput label="vCPUs" value={vcpus} onChange={(v) => { setVcpus(v); onResourceChange(); }} />
+              <ResourceInput label="Memory (MB)" value={memoryMb} onChange={(v) => { setMemoryMb(v); onResourceChange(); }} />
+              <ResourceInput label="Disk (GB)" value={diskGb} onChange={(v) => { setDiskGb(v); onResourceChange(); }} />
+            </div>
+          </div>
+
+          {/* Network */}
+          <div>
+            <PanelLabel>Network</PanelLabel>
+            <div className="mt-2 flex items-center justify-between rounded-lg border border-neutral-800 bg-black px-4 py-3">
+              <div>
+                <p className="text-[13px] font-medium text-white">Internet access</p>
+                <p className="text-[11.5px] text-neutral-500">Allow outbound internet from the sandbox</p>
+              </div>
+              <button
+                onClick={() => setInternet((v) => !v)}
+                className={`inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${internet ? "bg-emerald-500" : "bg-neutral-700"}`}
+              >
+                <span className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${internet ? "translate-x-[22px]" : "translate-x-0.5"}`} />
+              </button>
+            </div>
+          </div>
+
+          {/* Lifecycle */}
+          <div>
+            <PanelLabel>Lifecycle</PanelLabel>
+            <div className="mt-2 space-y-2">
+              <LifecycleInput
+                label="Idle timeout"
+                hint="Sandbox pauses after this many seconds of inactivity"
+                value={idleTimeout}
+                onChange={setIdleTimeout}
+                derived={idleSecs > 0 ? secsLabel(idleSecs) : undefined}
+              />
+              <LifecycleInput
+                label="Max lifetime"
+                hint="Hard stop — sandbox is destroyed after this duration"
+                value={maxLifetime}
+                onChange={setMaxLifetime}
+                derived={maxSecs > 0 ? secsLabel(maxSecs) : undefined}
+              />
+            </div>
+          </div>
+
+          {err && (
+            <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-[12.5px] text-red-400">
+              {err}
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="shrink-0 border-t border-neutral-800 px-6 py-4 flex justify-end gap-3">
           <button onClick={onClose} className="rounded-lg border border-neutral-700 px-4 py-2 text-[13px] font-medium text-neutral-200 hover:bg-neutral-900 transition-colors">
             Cancel
           </button>
           <button
             onClick={submit}
             disabled={busy}
-            className="inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2 text-[13px] font-semibold text-black hover:bg-neutral-200 disabled:opacity-70 transition-colors"
+            className="inline-flex items-center gap-2 rounded-lg bg-white px-5 py-2 text-[13px] font-semibold text-black hover:bg-neutral-200 disabled:opacity-60 transition-colors"
           >
-            {busy && <SpinnerIcon />}
-            {busy ? "Creating…" : "Create"}
+            {busy ? <><SpinnerIcon /> Creating…</> : "Create Sandbox"}
           </button>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function PanelLabel({ children }: { children: React.ReactNode }) {
+  return <p className="text-[11px] font-bold uppercase tracking-[0.1em] text-neutral-500">{children}</p>;
+}
+
+function ResourceInput({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  return (
+    <div>
+      <p className="mb-1 text-[11px] text-neutral-500">{label}</p>
+      <input
+        value={value}
+        onChange={(e) => onChange(e.target.value.replace(/[^0-9]/g, ""))}
+        inputMode="numeric"
+        className="h-9 w-full rounded-lg border border-neutral-800 bg-black px-3 text-[13px] font-medium text-white focus:border-neutral-700 focus:outline-none transition-colors"
+      />
+    </div>
+  );
+}
+
+function LifecycleInput({ label, hint, value, onChange, derived }: {
+  label: string; hint: string; value: string; onChange: (v: string) => void; derived?: string;
+}) {
+  return (
+    <div className="rounded-lg border border-neutral-800 bg-black px-4 py-3">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-[13px] font-medium text-white">{label}</p>
+          <p className="text-[11.5px] text-neutral-500">{hint}</p>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          {derived && <span className="text-[11.5px] text-neutral-500">{derived}</span>}
+          <div className="flex h-8 w-[90px] items-center rounded-lg border border-neutral-700 bg-neutral-900">
+            <input
+              value={value}
+              onChange={(e) => onChange(e.target.value.replace(/[^0-9]/g, ""))}
+              inputMode="numeric"
+              className="h-full w-full bg-transparent px-2.5 text-right text-[13px] font-medium tabular-nums text-white focus:outline-none"
+            />
+            <span className="pr-2 text-[11px] text-neutral-500">s</span>
+          </div>
         </div>
       </div>
     </div>
   );
+}
+
+function XIcon() {
+  return <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" /></svg>;
 }
 
 function StatCard({ label, labelRight, value, sub }: { label: string; labelRight?: React.ReactNode; value: React.ReactNode; sub?: React.ReactNode }) {
