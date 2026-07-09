@@ -28,7 +28,7 @@ export type SandboxRow = {
 
 export type SandboxResources = { vcpus: number; memoryMb: number; diskGb: number };
 export type CreateSandboxInput = {
-  name: string;
+  name?: string;
   resources?: SandboxResources;
   internet?: boolean;
   idleTimeoutS?: number;
@@ -201,10 +201,10 @@ function safeJson(text: string): unknown {
 }
 
 export async function createSandbox(input: CreateSandboxInput): Promise<CreateSandboxResult> {
-  const name = input.name.trim();
-  if (!name) return { error: "Name is required" };
+  const name = input.name?.trim();
 
-  const body: Record<string, unknown> = { name };
+  const body: Record<string, unknown> = {};
+  if (name) body.name = name;
   if (input.resources) {
     body.resources = {
       vcpus: input.resources.vcpus,

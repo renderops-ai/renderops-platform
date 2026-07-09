@@ -523,11 +523,18 @@ function DeleteConfirmModal({
 }
 
 // ── Resource presets ───────────────────────────────────────────────────────────
-const PRESETS: { label: string; sub: string; resources: SandboxResources }[] = [
-  { label: "Small",  sub: "1 vCPU · 512 MB · 10 GB",  resources: { vcpus: 1, memoryMb: 512,  diskGb: 10 } },
-  { label: "Medium", sub: "2 vCPU · 1 GB · 20 GB",    resources: { vcpus: 2, memoryMb: 1024, diskGb: 20 } },
-  { label: "Large",  sub: "4 vCPU · 2 GB · 50 GB",    resources: { vcpus: 4, memoryMb: 2048, diskGb: 50 } },
+const PRESETS: { label: string; resources: SandboxResources }[] = [
+  { label: "Nano",   resources: { vcpus: 1, memoryMb: 256,  diskGb: 5  } },
+  { label: "Small",  resources: { vcpus: 2, memoryMb: 512,  diskGb: 10 } },
+  { label: "Medium", resources: { vcpus: 4, memoryMb: 1024, diskGb: 20 } },
 ];
+
+function matchPreset(v: string, m: string, d: string): string | null {
+  const match = PRESETS.find(
+    (p) => p.resources.vcpus === Number(v) && p.resources.memoryMb === Number(m) && p.resources.diskGb === Number(d)
+  );
+  return match?.label ?? null;
+}
 
 function secsLabel(s: number): string {
   if (s <= 0) return "";
@@ -538,50 +545,58 @@ function secsLabel(s: number): string {
   return m % 60 === 0 ? `${h}h` : `${h}h ${m % 60}m`;
 }
 
+function validateLifecycle(idle: string, max: string): string | null {
+  const i = Number(idle);
+  const m = Number(max);
+  if (idle && (isNaN(i) || i < 0)) return "Idle timeout must be a positive number";
+  if (max && (isNaN(m) || m < 0)) return "Max lifetime must be a positive number";
+  if (idle && max && i > 0 && m > 0 && i >= m) return "Idle timeout must be less than max lifetime";
+  return null;
+}
+
 function CreatePanel({ onClose, onCreated }: { onClose: () => void; onCreated: (row: SandboxRow) => void }) {
+  const [visible, setVisible] = useState(false);
   const [name, setName] = useState("");
-  const [preset, setPreset] = useState(1); // default: Medium
   const [vcpus, setVcpus] = useState("2");
-  const [memoryMb, setMemoryMb] = useState("1024");
-  const [diskGb, setDiskGb] = useState("20");
+  const [memoryMb, setMemoryMb] = useState("512");
+  const [diskGb, setDiskGb] = useState("10");
   const [internet, setInternet] = useState(true);
   const [idleTimeout, setIdleTimeout] = useState("600");
   const [maxLifetime, setMaxLifetime] = useState("3600");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  function applyPreset(idx: number) {
-    setPreset(idx);
-    const p = PRESETS[idx].resources;
-    setVcpus(String(p.vcpus));
-    setMemoryMb(String(p.memoryMb));
-    setDiskGb(String(p.diskGb));
-  }
+  // Trigger slide-in on mount
+  useEffect(() => { requestAnimationFrame(() => setVisible(true)); }, []);
 
-  function onResourceChange() { setPreset(-1); }
+  const presetLabel = matchPreset(vcpus, memoryMb, diskGb);
+  const lifecycleError = validateLifecycle(idleTimeout, maxLifetime);
 
   async function submit() {
-    const trimmed = name.trim();
-    if (!trimmed) { setErr("Name is required"); return; }
+    const lcErr = validateLifecycle(idleTimeout, maxLifetime);
+    if (lcErr) { setErr(lcErr); return; }
     setBusy(true);
     setErr(null);
+    const v = Number(vcpus) || 2;
+    const mem = Number(memoryMb) || 512;
+    const disk = Number(diskGb) || 10;
     const res = await createSandbox({
-      name: trimmed,
-      resources: { vcpus: Number(vcpus) || 2, memoryMb: Number(memoryMb) || 1024, diskGb: Number(diskGb) || 20 },
+      name: name.trim() || undefined,
+      resources: { vcpus: v, memoryMb: mem, diskGb: disk },
       internet,
-      idleTimeoutS: Number(idleTimeout) || undefined,
-      maxLifetimeS: Number(maxLifetime) || undefined,
+      idleTimeoutS: Number(idleTimeout) > 0 ? Number(idleTimeout) : undefined,
+      maxLifetimeS: Number(maxLifetime) > 0 ? Number(maxLifetime) : undefined,
     });
     setBusy(false);
     if ("error" in res) { setErr(res.error); return; }
     onCreated({
       id: res.id,
-      name: trimmed,
+      name: name.trim() || res.id,
       status: "running",
       tier: "—",
-      vcpus: Number(vcpus) || 2,
-      memoryMb: Number(memoryMb) || 1024,
-      diskGb: Number(diskGb) || 20,
+      vcpus: v,
+      memoryMb: mem,
+      diskGb: disk,
       createdAt: new Date().toISOString(),
       lastUsedAt: new Date().toISOString(),
       expiresAt: null,
@@ -599,10 +614,15 @@ function CreatePanel({ onClose, onCreated }: { onClose: () => void; onCreated: (
   return (
     <>
       {/* Backdrop */}
-      <div className="fixed inset-0 z-40 bg-black/50" onClick={onClose} />
+      <div
+        className={`fixed inset-0 z-40 bg-black/50 transition-opacity duration-300 ${visible ? "opacity-100" : "opacity-0"}`}
+        onClick={onClose}
+      />
 
       {/* Slide-over panel */}
-      <div className="fixed inset-y-0 right-0 z-50 flex w-full max-w-[440px] flex-col border-l border-neutral-800 bg-neutral-950 shadow-2xl">
+      <div
+        className={`fixed inset-y-0 right-0 z-50 flex w-full max-w-[440px] flex-col border-l border-neutral-800 bg-neutral-950 shadow-2xl transition-transform duration-300 ease-out ${visible ? "translate-x-0" : "translate-x-full"}`}
+      >
         {/* Header */}
         <div className="flex h-14 shrink-0 items-center justify-between border-b border-neutral-800 px-6">
           <h2 className="text-[16px] font-semibold text-white">Create Sandbox</h2>
@@ -616,7 +636,7 @@ function CreatePanel({ onClose, onCreated }: { onClose: () => void; onCreated: (
 
           {/* Name */}
           <div>
-            <PanelLabel>Name</PanelLabel>
+            <PanelLabel>Name <span className="ml-1 font-normal normal-case tracking-normal text-neutral-600">— optional</span></PanelLabel>
             <input
               autoFocus
               value={name}
@@ -625,33 +645,27 @@ function CreatePanel({ onClose, onCreated }: { onClose: () => void; onCreated: (
               placeholder="my-sandbox"
               className="mt-2 h-10 w-full rounded-lg border border-neutral-800 bg-black px-3 text-[14px] text-white placeholder:text-neutral-600 focus:border-neutral-700 focus:outline-none transition-colors"
             />
-            <p className="mt-1.5 text-[11.5px] text-neutral-600">Lowercase letters, numbers, hyphens. Optional — ID used if blank.</p>
+            <p className="mt-1.5 text-[11.5px] text-neutral-600">Lowercase, numbers, hyphens. If blank, a unique ID is used.</p>
           </div>
 
           {/* Resources */}
           <div>
-            <PanelLabel>Resources</PanelLabel>
+            <div className="flex items-center gap-2">
+              <PanelLabel>Resources</PanelLabel>
+              {presetLabel && (
+                <span className="rounded-full border border-green-500/30 bg-green-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-green-500">
+                  {presetLabel}
+                </span>
+              )}
+            </div>
             <div className="mt-2 grid grid-cols-3 gap-2">
-              {PRESETS.map((p, i) => (
-                <button
-                  key={p.label}
-                  onClick={() => applyPreset(i)}
-                  className={`rounded-lg border px-3 py-2.5 text-left transition-colors ${
-                    preset === i
-                      ? "border-green-500/50 bg-green-500/10 text-white"
-                      : "border-neutral-800 bg-black text-neutral-400 hover:border-neutral-700 hover:text-white"
-                  }`}
-                >
-                  <div className="text-[13px] font-semibold">{p.label}</div>
-                  <div className="mt-0.5 text-[10.5px] leading-[1.4] text-neutral-500">{p.sub}</div>
-                </button>
-              ))}
+              <ResourceInput label="vCPUs" value={vcpus} onChange={setVcpus} min={1} max={16} />
+              <ResourceInput label="Memory (MB)" value={memoryMb} onChange={setMemoryMb} min={128} max={65536} />
+              <ResourceInput label="Disk (GB)" value={diskGb} onChange={setDiskGb} min={1} max={500} />
             </div>
-            <div className="mt-3 grid grid-cols-3 gap-2">
-              <ResourceInput label="vCPUs" value={vcpus} onChange={(v) => { setVcpus(v); onResourceChange(); }} />
-              <ResourceInput label="Memory (MB)" value={memoryMb} onChange={(v) => { setMemoryMb(v); onResourceChange(); }} />
-              <ResourceInput label="Disk (GB)" value={diskGb} onChange={(v) => { setDiskGb(v); onResourceChange(); }} />
-            </div>
+            <p className="mt-1.5 text-[11.5px] text-neutral-600">
+              Presets — Nano: 1/256/5 · Small: 2/512/10 · Medium: 4/1024/20
+            </p>
           </div>
 
           {/* Network */}
@@ -677,19 +691,24 @@ function CreatePanel({ onClose, onCreated }: { onClose: () => void; onCreated: (
             <div className="mt-2 space-y-2">
               <LifecycleInput
                 label="Idle timeout"
-                hint="Sandbox pauses after this many seconds of inactivity"
+                hint="Pause after N seconds of inactivity"
                 value={idleTimeout}
                 onChange={setIdleTimeout}
                 derived={idleSecs > 0 ? secsLabel(idleSecs) : undefined}
+                error={!!(idleTimeout && maxLifetime && idleSecs > 0 && maxSecs > 0 && idleSecs >= maxSecs)}
               />
               <LifecycleInput
                 label="Max lifetime"
-                hint="Hard stop — sandbox is destroyed after this duration"
+                hint="Hard stop — sandbox destroyed after this"
                 value={maxLifetime}
                 onChange={setMaxLifetime}
                 derived={maxSecs > 0 ? secsLabel(maxSecs) : undefined}
+                error={false}
               />
             </div>
+            {lifecycleError && (
+              <p className="mt-2 text-[12px] text-red-400">{lifecycleError}</p>
+            )}
           </div>
 
           {err && (
@@ -706,7 +725,7 @@ function CreatePanel({ onClose, onCreated }: { onClose: () => void; onCreated: (
           </button>
           <button
             onClick={submit}
-            disabled={busy}
+            disabled={busy || !!lifecycleError}
             className="inline-flex items-center gap-2 rounded-lg bg-white px-5 py-2 text-[13px] font-semibold text-black hover:bg-neutral-200 disabled:opacity-60 transition-colors"
           >
             {busy ? <><SpinnerIcon /> Creating…</> : "Create Sandbox"}
@@ -721,7 +740,11 @@ function PanelLabel({ children }: { children: React.ReactNode }) {
   return <p className="text-[11px] font-bold uppercase tracking-[0.1em] text-neutral-500">{children}</p>;
 }
 
-function ResourceInput({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+function ResourceInput({ label, value, onChange, min, max }: {
+  label: string; value: string; onChange: (v: string) => void; min: number; max: number;
+}) {
+  const n = Number(value);
+  const invalid = value !== "" && (isNaN(n) || n < min || n > max);
   return (
     <div>
       <p className="mb-1 text-[11px] text-neutral-500">{label}</p>
@@ -729,17 +752,20 @@ function ResourceInput({ label, value, onChange }: { label: string; value: strin
         value={value}
         onChange={(e) => onChange(e.target.value.replace(/[^0-9]/g, ""))}
         inputMode="numeric"
-        className="h-9 w-full rounded-lg border border-neutral-800 bg-black px-3 text-[13px] font-medium text-white focus:border-neutral-700 focus:outline-none transition-colors"
+        className={`h-9 w-full rounded-lg border bg-black px-3 text-[13px] font-medium text-white focus:outline-none transition-colors ${
+          invalid ? "border-red-500/60 focus:border-red-500" : "border-neutral-800 focus:border-neutral-700"
+        }`}
       />
+      {invalid && <p className="mt-0.5 text-[10px] text-red-400">{min}–{max}</p>}
     </div>
   );
 }
 
-function LifecycleInput({ label, hint, value, onChange, derived }: {
-  label: string; hint: string; value: string; onChange: (v: string) => void; derived?: string;
+function LifecycleInput({ label, hint, value, onChange, derived, error }: {
+  label: string; hint: string; value: string; onChange: (v: string) => void; derived?: string; error: boolean;
 }) {
   return (
-    <div className="rounded-lg border border-neutral-800 bg-black px-4 py-3">
+    <div className={`rounded-lg border bg-black px-4 py-3 transition-colors ${error ? "border-red-500/40" : "border-neutral-800"}`}>
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="text-[13px] font-medium text-white">{label}</p>
@@ -747,7 +773,7 @@ function LifecycleInput({ label, hint, value, onChange, derived }: {
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {derived && <span className="text-[11.5px] text-neutral-500">{derived}</span>}
-          <div className="flex h-8 w-[90px] items-center rounded-lg border border-neutral-700 bg-neutral-900">
+          <div className={`flex h-8 w-[90px] items-center rounded-lg border bg-neutral-900 transition-colors ${error ? "border-red-500/40" : "border-neutral-700"}`}>
             <input
               value={value}
               onChange={(e) => onChange(e.target.value.replace(/[^0-9]/g, ""))}
