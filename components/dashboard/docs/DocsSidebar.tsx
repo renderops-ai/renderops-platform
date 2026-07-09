@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { IconLogo, IconSignOut } from "@/components/dashboard/icons";
+import { IconSignOut } from "@/components/dashboard/icons";
 import { DOCS_NAV } from "./docsData";
 import {
   IconSearch,
@@ -48,10 +49,7 @@ export function DocsSidebar({
         href="/dashboard/sandboxes"
         className="flex h-14 items-center gap-2.5 border-b border-neutral-800 px-5 shrink-0"
       >
-        <span className="text-green-500">
-          <IconLogo className="h-5 w-5" />
-        </span>
-        <span className="text-[15px] font-semibold tracking-tight text-white">Renderops</span>
+        <Image src="/renderops-logo.png" alt="Renderops" width={96} height={32} className="h-6 w-auto object-contain" priority />
         <span className="ml-auto rounded bg-neutral-800 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-neutral-400">
           prod
         </span>
