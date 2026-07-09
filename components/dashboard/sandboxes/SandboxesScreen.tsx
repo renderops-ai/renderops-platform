@@ -292,6 +292,7 @@ function SandboxList({
 }) {
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState<SandboxRow | null>(null);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -340,11 +341,13 @@ function SandboxList({
             </button>
           </div>
         ) : (
-          <SandboxTable rows={filtered} onAct={onAct} pending={pending} busyIds={busyIds} />
+          <SandboxTable rows={filtered} onAct={onAct} pending={pending} busyIds={busyIds} onRowClick={setSelected} />
         )}
       </div>
 
       <LiveLogsPanel sandboxes={rows} />
+
+      {selected && <SandboxDetailPanel sandbox={selected} onClose={() => setSelected(null)} />}
     </div>
   );
 }
@@ -355,12 +358,14 @@ function SandboxTable({
   onAct,
   pending = false,
   busyIds = {},
+  onRowClick,
 }: {
   rows: SandboxRow[];
   compact?: boolean;
   onAct?: (id: string, optimistic: SandboxState, fn: (id: string) => Promise<{ error: string } | { success: true }>, onSuccess?: () => void) => void;
   pending?: boolean;
   busyIds?: Record<string, true>;
+  onRowClick?: (s: SandboxRow) => void;
 }) {
   return (
     <table className="w-full">
@@ -376,7 +381,7 @@ function SandboxTable({
       </thead>
       <tbody>
         {rows.map((s) => (
-          <tr key={s.id} className="border-b border-neutral-900 bg-black align-middle last:border-0 hover:bg-neutral-950/70">
+          <tr key={s.id} onClick={() => onRowClick?.(s)} className={`border-b border-neutral-900 bg-black align-middle last:border-0 hover:bg-neutral-950/70 ${onRowClick ? "cursor-pointer" : ""}`}>
             <td className="px-5 py-3.5">
               <div className="text-[14px] font-semibold text-white">{s.name}</div>
               <div className="font-mono text-[11px] text-neutral-500">{s.id}</div>
@@ -398,7 +403,7 @@ function SandboxTable({
               <div className="text-[11px] tabular-nums text-neutral-500">{money(s.rateUsdPerHour)}/hr</div>
             </td>
             {!compact && (
-              <td className="px-5 py-3.5 text-right">
+              <td className="px-5 py-3.5 text-right" onClick={(e) => e.stopPropagation()}>
                 {onAct && <RowActions s={s} onAct={onAct} pending={pending} busy={!!busyIds[s.id]} />}
               </td>
             )}
@@ -742,6 +747,96 @@ function CreatePanel({ onClose, onCreated }: { onClose: () => void; onCreated: (
         </div>
       </div>
     </>
+  );
+}
+
+// ── Sandbox detail panel (read-only) ──────────────────────────────────────────
+function SandboxDetailPanel({ sandbox: s, onClose }: { sandbox: SandboxRow; onClose: () => void }) {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => { requestAnimationFrame(() => setVisible(true)); }, []);
+
+  return (
+    <>
+      <div
+        className={`fixed inset-0 z-40 bg-black/50 transition-opacity duration-300 ${visible ? "opacity-100" : "opacity-0"}`}
+        onClick={onClose}
+      />
+      <div
+        className={`fixed inset-y-0 right-0 z-50 flex w-full max-w-[400px] flex-col border-l border-neutral-800 bg-neutral-950 shadow-2xl transition-transform duration-300 ease-out ${visible ? "translate-x-0" : "translate-x-full"}`}
+      >
+        {/* Header */}
+        <div className="flex h-14 shrink-0 items-center justify-between border-b border-neutral-800 px-6">
+          <div className="flex items-center gap-2.5">
+            <span className="h-2 w-2 rounded-full" style={{ background: STATUS_COLOR[s.status] }} />
+            <h2 className="text-[15px] font-semibold text-white truncate">{s.name}</h2>
+          </div>
+          <button onClick={onClose} className="grid h-7 w-7 place-items-center rounded-md text-neutral-400 hover:bg-neutral-800 hover:text-white transition-colors">
+            <XIcon />
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto px-6 py-6 space-y-6">
+
+          {/* Identity */}
+          <DetailSection label="Identity">
+            <DetailRow label="ID" value={<span className="font-mono text-[12px]">{s.id}</span>} />
+            <DetailRow label="Name" value={s.name || <span className="text-neutral-600">—</span>} />
+            <DetailRow label="Status" value={
+              <span className="inline-flex items-center gap-1.5 capitalize">
+                <span className="h-1.5 w-1.5 rounded-full" style={{ background: STATUS_COLOR[s.status] }} />
+                {s.status}
+              </span>
+            } />
+            <DetailRow label="Tier" value={<span className="capitalize">{s.tier || "—"}</span>} />
+          </DetailSection>
+
+          {/* Resources */}
+          <DetailSection label="Resources">
+            <DetailRow label="vCPU" value={s.vcpus ? `${s.vcpus} vCPU` : "—"} />
+            <DetailRow label="Memory" value={s.memoryMb ? (s.memoryMb >= 1024 ? `${s.memoryMb / 1024} GB` : `${s.memoryMb} MB`) : "—"} />
+            <DetailRow label="Disk" value={s.diskGb ? `${s.diskGb} GB` : "—"} />
+          </DetailSection>
+
+          {/* Runtime */}
+          <DetailSection label="Runtime">
+            <DetailRow label="Uptime" value={s.runtimeLabel} />
+            <DetailRow label="Last active" value={s.lastActiveLabel} />
+            <DetailRow label="Created" value={new Date(s.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} />
+            {s.expiresAt && (
+              <DetailRow label="Expires" value={new Date(s.expiresAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} />
+            )}
+          </DetailSection>
+
+          {/* Cost */}
+          <DetailSection label="Cost">
+            <DetailRow label="This session" value={money(s.costUsd)} />
+            <DetailRow label="Rate" value={`${money(s.rateUsdPerHour)}/hr`} />
+          </DetailSection>
+
+        </div>
+      </div>
+    </>
+  );
+}
+
+function DetailSection({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <p className="mb-3 text-[10.5px] font-bold uppercase tracking-[0.12em] text-neutral-600">{label}</p>
+      <div className="overflow-hidden rounded-xl border border-neutral-800 divide-y divide-neutral-800/60">
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function DetailRow({ label, value }: { label: string; value: React.ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-4 bg-black px-4 py-3">
+      <span className="text-[12.5px] text-neutral-500 shrink-0">{label}</span>
+      <span className="text-[13px] text-neutral-200 text-right">{value}</span>
+    </div>
   );
 }
 
