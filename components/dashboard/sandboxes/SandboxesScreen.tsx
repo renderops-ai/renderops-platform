@@ -755,6 +755,10 @@ function SandboxDetailPanel({ sandbox: s, onClose }: { sandbox: SandboxRow; onCl
   const [visible, setVisible] = useState(false);
   useEffect(() => { requestAnimationFrame(() => setVisible(true)); }, []);
 
+  const memLabel = s.memoryMb
+    ? s.memoryMb >= 1024 ? `${s.memoryMb / 1024} GB` : `${s.memoryMb} MB`
+    : null;
+
   return (
     <>
       <div
@@ -762,26 +766,26 @@ function SandboxDetailPanel({ sandbox: s, onClose }: { sandbox: SandboxRow; onCl
         onClick={onClose}
       />
       <div
-        className={`fixed inset-y-0 right-0 z-50 flex w-full max-w-[400px] flex-col border-l border-neutral-800 bg-neutral-950 shadow-2xl transition-transform duration-300 ease-out ${visible ? "translate-x-0" : "translate-x-full"}`}
+        className={`fixed inset-y-0 right-0 z-50 flex w-full max-w-[420px] flex-col border-l border-neutral-800 bg-black shadow-2xl transition-transform duration-300 ease-out ${visible ? "translate-x-0" : "translate-x-full"}`}
       >
         {/* Header */}
         <div className="flex h-14 shrink-0 items-center justify-between border-b border-neutral-800 px-6">
           <div className="flex items-center gap-2.5">
-            <span className="h-2 w-2 rounded-full" style={{ background: STATUS_COLOR[s.status] }} />
-            <h2 className="text-[15px] font-semibold text-white truncate">{s.name}</h2>
+            <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: STATUS_COLOR[s.status] }} />
+            <h2 className="text-[15px] font-semibold text-white truncate">{s.name || s.id}</h2>
           </div>
-          <button onClick={onClose} className="grid h-7 w-7 place-items-center rounded-md text-neutral-400 hover:bg-neutral-800 hover:text-white transition-colors">
+          <button onClick={onClose} className="grid h-7 w-7 place-items-center rounded-md text-neutral-500 hover:text-white transition-colors">
             <XIcon />
           </button>
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto px-6 py-6 space-y-6">
+        <div className="flex-1 overflow-y-auto">
 
           {/* Identity */}
-          <DetailSection label="Identity">
-            <DetailRow label="ID" value={<span className="font-mono text-[12px]">{s.id}</span>} />
-            <DetailRow label="Name" value={s.name || <span className="text-neutral-600">—</span>} />
+          <DetailBlock label="Identity">
+            <DetailRow label="ID"     value={<span className="font-mono text-[11.5px] text-neutral-300">{s.id}</span>} />
+            <DetailRow label="Name"   value={s.name || <span className="text-neutral-600">—</span>} />
             <DetailRow label="Status" value={
               <span className="inline-flex items-center gap-1.5 capitalize">
                 <span className="h-1.5 w-1.5 rounded-full" style={{ background: STATUS_COLOR[s.status] }} />
@@ -789,30 +793,33 @@ function SandboxDetailPanel({ sandbox: s, onClose }: { sandbox: SandboxRow; onCl
               </span>
             } />
             <DetailRow label="Tier" value={<span className="capitalize">{s.tier || "—"}</span>} />
-          </DetailSection>
+          </DetailBlock>
 
           {/* Resources */}
-          <DetailSection label="Resources">
-            <DetailRow label="vCPU" value={s.vcpus ? `${s.vcpus} vCPU` : "—"} />
-            <DetailRow label="Memory" value={s.memoryMb ? (s.memoryMb >= 1024 ? `${s.memoryMb / 1024} GB` : `${s.memoryMb} MB`) : "—"} />
-            <DetailRow label="Disk" value={s.diskGb ? `${s.diskGb} GB` : "—"} />
-          </DetailSection>
+          <DetailBlock label="Resources">
+            <div className="flex flex-wrap gap-2 px-6 pb-5">
+              {s.vcpus   ? <ResourcePill icon="cpu"  label={`${s.vcpus} vCPU`} /> : null}
+              {memLabel  ? <ResourcePill icon="mem"  label={memLabel} /> : null}
+              {s.diskGb  ? <ResourcePill icon="disk" label={`${s.diskGb} GB`} /> : null}
+              {!s.vcpus && !s.memoryMb && !s.diskGb && <span className="text-[13px] text-neutral-600">—</span>}
+            </div>
+          </DetailBlock>
 
           {/* Runtime */}
-          <DetailSection label="Runtime">
-            <DetailRow label="Uptime" value={s.runtimeLabel} />
+          <DetailBlock label="Runtime">
+            <DetailRow label="Uptime"      value={s.runtimeLabel} />
             <DetailRow label="Last active" value={s.lastActiveLabel} />
-            <DetailRow label="Created" value={new Date(s.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} />
+            <DetailRow label="Created"     value={new Date(s.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} />
             {s.expiresAt && (
-              <DetailRow label="Expires" value={new Date(s.expiresAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} />
+              <DetailRow label="Expires"   value={new Date(s.expiresAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} />
             )}
-          </DetailSection>
+          </DetailBlock>
 
           {/* Cost */}
-          <DetailSection label="Cost">
+          <DetailBlock label="Cost">
             <DetailRow label="This session" value={money(s.costUsd)} />
-            <DetailRow label="Rate" value={`${money(s.rateUsdPerHour)}/hr`} />
-          </DetailSection>
+            <DetailRow label="Rate"         value={`${money(s.rateUsdPerHour)}/hr`} />
+          </DetailBlock>
 
         </div>
       </div>
@@ -820,23 +827,32 @@ function SandboxDetailPanel({ sandbox: s, onClose }: { sandbox: SandboxRow; onCl
   );
 }
 
-function DetailSection({ label, children }: { label: string; children: React.ReactNode }) {
+function DetailBlock({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div>
-      <p className="mb-3 text-[10.5px] font-bold uppercase tracking-[0.12em] text-neutral-600">{label}</p>
-      <div className="overflow-hidden rounded-xl border border-neutral-800 divide-y divide-neutral-800/60">
-        {children}
-      </div>
+    <div className="border-b border-neutral-800 py-5">
+      <p className="px-6 pb-3 text-[10.5px] font-bold uppercase tracking-[0.12em] text-neutral-600">{label}</p>
+      {children}
     </div>
   );
 }
 
 function DetailRow({ label, value }: { label: string; value: React.ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-4 bg-black px-4 py-3">
-      <span className="text-[12.5px] text-neutral-500 shrink-0">{label}</span>
+    <div className="flex items-center justify-between gap-6 px-6 py-2">
+      <span className="text-[13px] text-neutral-500 shrink-0">{label}</span>
       <span className="text-[13px] text-neutral-200 text-right">{value}</span>
     </div>
+  );
+}
+
+function ResourcePill({ icon, label }: { icon: "cpu" | "mem" | "disk"; label: string }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-md border border-neutral-800 bg-neutral-900 px-2.5 py-1.5 text-[12px] font-medium text-neutral-300">
+      {icon === "cpu"  && <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 text-neutral-500" fill="none" stroke="currentColor" strokeWidth="1.3"><rect x="4" y="4" width="8" height="8" rx="1"/><path d="M6 1v3M10 1v3M6 12v3M10 12v3M1 6h3M1 10h3M12 6h3M12 10h3"/></svg>}
+      {icon === "mem"  && <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 text-neutral-500" fill="none" stroke="currentColor" strokeWidth="1.3"><rect x="1" y="4" width="14" height="8" rx="1"/><path d="M4 4V2M8 4V2M12 4V2M4 12v2M8 12v2M12 12v2"/></svg>}
+      {icon === "disk" && <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 text-neutral-500" fill="none" stroke="currentColor" strokeWidth="1.3"><ellipse cx="8" cy="5" rx="6" ry="2.5"/><path d="M2 5v6c0 1.38 2.69 2.5 6 2.5S14 12.38 14 11V5"/></svg>}
+      {label}
+    </span>
   );
 }
 
