@@ -27,9 +27,10 @@ export type SandboxRow = {
 };
 
 export type SandboxResources = { vcpus: number; memoryMb: number; diskGb: number };
+export type SandboxSize = "nano" | "small" | "medium";
 export type CreateSandboxInput = {
   name?: string;
-  resources?: SandboxResources;
+  size?: SandboxSize;
   internet?: boolean;
   idleTimeoutS?: number;
   maxLifetimeS?: number;
@@ -205,13 +206,7 @@ export async function createSandbox(input: CreateSandboxInput): Promise<CreateSa
 
   const body: Record<string, unknown> = {};
   if (name) body.name = name;
-  if (input.resources) {
-    body.resources = {
-      vcpus: input.resources.vcpus,
-      memory_mb: input.resources.memoryMb,
-      disk_gb: input.resources.diskGb,
-    };
-  }
+  if (input.size) body.size = input.size;
   if (input.internet !== undefined) body.network = { internet: input.internet };
   if (input.idleTimeoutS && input.idleTimeoutS > 0) body.idle_timeout_s = input.idleTimeoutS;
   if (input.maxLifetimeS && input.maxLifetimeS > 0) body.max_lifetime_s = input.maxLifetimeS;

@@ -11,7 +11,7 @@ import {
   destroySandbox,
   type SandboxRow,
   type SandboxState,
-  type SandboxResources,
+  type SandboxSize,
 } from "@/lib/actions/sandboxes";
 import { SandboxActivityChart } from "./SandboxActivityChart";
 import { LiveLogsPanel } from "./LiveLogsPanel";
@@ -522,11 +522,11 @@ function DeleteConfirmModal({
   );
 }
 
-// ── Resource presets ───────────────────────────────────────────────────────────
-const PRESETS: { label: string; resources: SandboxResources }[] = [
-  { label: "Nano",   resources: { vcpus: 1, memoryMb: 256,  diskGb: 5  } },
-  { label: "Small",  resources: { vcpus: 2, memoryMb: 512,  diskGb: 10 } },
-  { label: "Medium", resources: { vcpus: 4, memoryMb: 1024, diskGb: 20 } },
+// ── Sandbox sizes (must match backend exactly) ─────────────────────────────────
+const SIZES: { size: SandboxSize; label: string; desc: string; vcpus: number; memoryMb: number; diskGb: number }[] = [
+  { size: "nano",   label: "Nano",   desc: "Lightweight tasks, scripts, quick experiments", vcpus: 1, memoryMb: 256,  diskGb: 10 },
+  { size: "small",  label: "Small",  desc: "General purpose — default warm snapshot",       vcpus: 2, memoryMb: 512,  diskGb: 10 },
+  { size: "medium", label: "Medium", desc: "Data processing, larger dependency trees",       vcpus: 2, memoryMb: 1024, diskGb: 20 },
 ];
 
 
@@ -551,9 +551,7 @@ function validateLifecycle(idle: string, max: string): string | null {
 function CreatePanel({ onClose, onCreated }: { onClose: () => void; onCreated: (row: SandboxRow) => void }) {
   const [visible, setVisible] = useState(false);
   const [name, setName] = useState("");
-  const [vcpus, setVcpus] = useState("2");
-  const [memoryMb, setMemoryMb] = useState("512");
-  const [diskGb, setDiskGb] = useState("10");
+  const [size, setSize] = useState<SandboxSize>("small");
   const [internet, setInternet] = useState(true);
   const [idleTimeout, setIdleTimeout] = useState("600");
   const [maxLifetime, setMaxLifetime] = useState("3600");
@@ -570,12 +568,10 @@ function CreatePanel({ onClose, onCreated }: { onClose: () => void; onCreated: (
     if (lcErr) { setErr(lcErr); return; }
     setBusy(true);
     setErr(null);
-    const v = Number(vcpus) || 2;
-    const mem = Number(memoryMb) || 512;
-    const disk = Number(diskGb) || 10;
+    const chosen = SIZES.find((s) => s.size === size)!;
     const res = await createSandbox({
       name: name.trim() || undefined,
-      resources: { vcpus: v, memoryMb: mem, diskGb: disk },
+      size,
       internet,
       idleTimeoutS: Number(idleTimeout) > 0 ? Number(idleTimeout) : undefined,
       maxLifetimeS: Number(maxLifetime) > 0 ? Number(maxLifetime) : undefined,
@@ -586,10 +582,10 @@ function CreatePanel({ onClose, onCreated }: { onClose: () => void; onCreated: (
       id: res.id,
       name: name.trim() || res.id,
       status: "running",
-      tier: "—",
-      vcpus: v,
-      memoryMb: mem,
-      diskGb: disk,
+      tier: size,
+      vcpus: chosen.vcpus,
+      memoryMb: chosen.memoryMb,
+      diskGb: chosen.diskGb,
       createdAt: new Date().toISOString(),
       lastUsedAt: new Date().toISOString(),
       expiresAt: null,
@@ -643,30 +639,37 @@ function CreatePanel({ onClose, onCreated }: { onClose: () => void; onCreated: (
 
           {/* Resources */}
           <div>
-            <PanelLabel>Resources</PanelLabel>
-            <div className="mt-2 space-y-2">
-              {PRESETS.map((p) => {
-                const selected = vcpus === String(p.resources.vcpus) && memoryMb === String(p.resources.memoryMb) && diskGb === String(p.resources.diskGb);
+            <PanelLabel>Size</PanelLabel>
+            <div className="mt-2 overflow-hidden rounded-xl border border-neutral-800">
+              {SIZES.map((s, i) => {
+                const selected = size === s.size;
                 return (
                   <button
-                    key={p.label}
-                    onClick={() => { setVcpus(String(p.resources.vcpus)); setMemoryMb(String(p.resources.memoryMb)); setDiskGb(String(p.resources.diskGb)); }}
-                    className={`flex w-full items-center justify-between rounded-lg border px-4 py-3 text-left transition-colors ${
-                      selected
-                        ? "border-green-500/40 bg-green-500/8"
-                        : "border-neutral-800 bg-black hover:border-neutral-700"
-                    }`}
+                    key={s.size}
+                    onClick={() => setSize(s.size)}
+                    className={`flex w-full items-start gap-4 px-4 py-3.5 text-left transition-colors ${
+                      i > 0 ? "border-t border-neutral-800" : ""
+                    } ${selected ? "bg-neutral-900" : "bg-black hover:bg-neutral-950"}`}
                   >
-                    <div className="flex items-center gap-3">
-                      <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${selected ? "border-green-500 bg-green-500" : "border-neutral-600"}`}>
-                        {selected && <span className="h-1.5 w-1.5 rounded-full bg-black" />}
-                      </span>
-                      <span className={`text-[14px] font-semibold ${selected ? "text-white" : "text-neutral-300"}`}>{p.label}</span>
+                    {/* Radio dot */}
+                    <span className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                      selected ? "border-green-500 bg-green-500" : "border-neutral-700 bg-transparent"
+                    }`}>
+                      {selected && <span className="h-1.5 w-1.5 rounded-full bg-black" />}
+                    </span>
+
+                    {/* Label + desc */}
+                    <div className="min-w-0 flex-1">
+                      <p className={`text-[13.5px] font-medium ${selected ? "text-white" : "text-neutral-300"}`}>
+                        {s.label}
+                      </p>
+                      <p className="mt-0.5 text-[11.5px] text-neutral-500">{s.desc}</p>
                     </div>
-                    <div className="flex items-center gap-4 text-[12px] text-neutral-500">
-                      <span><span className="text-neutral-300">{p.resources.vcpus}</span> vCPU</span>
-                      <span><span className="text-neutral-300">{p.resources.memoryMb >= 1024 ? `${p.resources.memoryMb / 1024} GB` : `${p.resources.memoryMb} MB`}</span> RAM</span>
-                      <span><span className="text-neutral-300">{p.resources.diskGb} GB</span> disk</span>
+
+                    {/* Specs */}
+                    <div className="shrink-0 text-right">
+                      <p className="text-[12px] tabular-nums text-neutral-400">{s.vcpus} vCPU · {s.memoryMb >= 1024 ? `${s.memoryMb / 1024} GB` : `${s.memoryMb} MB`} RAM</p>
+                      <p className="mt-0.5 text-[11.5px] tabular-nums text-neutral-600">{s.diskGb} GB disk</p>
                     </div>
                   </button>
                 );
