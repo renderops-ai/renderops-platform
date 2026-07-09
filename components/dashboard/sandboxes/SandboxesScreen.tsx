@@ -529,12 +529,6 @@ const PRESETS: { label: string; resources: SandboxResources }[] = [
   { label: "Medium", resources: { vcpus: 4, memoryMb: 1024, diskGb: 20 } },
 ];
 
-function matchPreset(v: string, m: string, d: string): string | null {
-  const match = PRESETS.find(
-    (p) => p.resources.vcpus === Number(v) && p.resources.memoryMb === Number(m) && p.resources.diskGb === Number(d)
-  );
-  return match?.label ?? null;
-}
 
 function secsLabel(s: number): string {
   if (s <= 0) return "";
@@ -569,7 +563,6 @@ function CreatePanel({ onClose, onCreated }: { onClose: () => void; onCreated: (
   // Trigger slide-in on mount
   useEffect(() => { requestAnimationFrame(() => setVisible(true)); }, []);
 
-  const presetLabel = matchPreset(vcpus, memoryMb, diskGb);
   const lifecycleError = validateLifecycle(idleTimeout, maxLifetime);
 
   async function submit() {
@@ -650,22 +643,35 @@ function CreatePanel({ onClose, onCreated }: { onClose: () => void; onCreated: (
 
           {/* Resources */}
           <div>
-            <div className="flex items-center gap-2">
-              <PanelLabel>Resources</PanelLabel>
-              {presetLabel && (
-                <span className="rounded-full border border-green-500/30 bg-green-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-green-500">
-                  {presetLabel}
-                </span>
-              )}
+            <PanelLabel>Resources</PanelLabel>
+            <div className="mt-2 space-y-2">
+              {PRESETS.map((p) => {
+                const selected = vcpus === String(p.resources.vcpus) && memoryMb === String(p.resources.memoryMb) && diskGb === String(p.resources.diskGb);
+                return (
+                  <button
+                    key={p.label}
+                    onClick={() => { setVcpus(String(p.resources.vcpus)); setMemoryMb(String(p.resources.memoryMb)); setDiskGb(String(p.resources.diskGb)); }}
+                    className={`flex w-full items-center justify-between rounded-lg border px-4 py-3 text-left transition-colors ${
+                      selected
+                        ? "border-green-500/40 bg-green-500/8"
+                        : "border-neutral-800 bg-black hover:border-neutral-700"
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${selected ? "border-green-500 bg-green-500" : "border-neutral-600"}`}>
+                        {selected && <span className="h-1.5 w-1.5 rounded-full bg-black" />}
+                      </span>
+                      <span className={`text-[14px] font-semibold ${selected ? "text-white" : "text-neutral-300"}`}>{p.label}</span>
+                    </div>
+                    <div className="flex items-center gap-4 text-[12px] text-neutral-500">
+                      <span><span className="text-neutral-300">{p.resources.vcpus}</span> vCPU</span>
+                      <span><span className="text-neutral-300">{p.resources.memoryMb >= 1024 ? `${p.resources.memoryMb / 1024} GB` : `${p.resources.memoryMb} MB`}</span> RAM</span>
+                      <span><span className="text-neutral-300">{p.resources.diskGb} GB</span> disk</span>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
-            <div className="mt-2 grid grid-cols-3 gap-2">
-              <ResourceInput label="vCPUs" value={vcpus} onChange={setVcpus} min={1} max={16} />
-              <ResourceInput label="Memory (MB)" value={memoryMb} onChange={setMemoryMb} min={128} max={65536} />
-              <ResourceInput label="Disk (GB)" value={diskGb} onChange={setDiskGb} min={1} max={500} />
-            </div>
-            <p className="mt-1.5 text-[11.5px] text-neutral-600">
-              Presets — Nano: 1/256/5 · Small: 2/512/10 · Medium: 4/1024/20
-            </p>
           </div>
 
           {/* Network */}
@@ -740,26 +746,6 @@ function PanelLabel({ children }: { children: React.ReactNode }) {
   return <p className="text-[11px] font-bold uppercase tracking-[0.1em] text-neutral-500">{children}</p>;
 }
 
-function ResourceInput({ label, value, onChange, min, max }: {
-  label: string; value: string; onChange: (v: string) => void; min: number; max: number;
-}) {
-  const n = Number(value);
-  const invalid = value !== "" && (isNaN(n) || n < min || n > max);
-  return (
-    <div>
-      <p className="mb-1 text-[11px] text-neutral-500">{label}</p>
-      <input
-        value={value}
-        onChange={(e) => onChange(e.target.value.replace(/[^0-9]/g, ""))}
-        inputMode="numeric"
-        className={`h-9 w-full rounded-lg border bg-black px-3 text-[13px] font-medium text-white focus:outline-none transition-colors ${
-          invalid ? "border-red-500/60 focus:border-red-500" : "border-neutral-800 focus:border-neutral-700"
-        }`}
-      />
-      {invalid && <p className="mt-0.5 text-[10px] text-red-400">{min}–{max}</p>}
-    </div>
-  );
-}
 
 function LifecycleInput({ label, hint, value, onChange, derived, error }: {
   label: string; hint: string; value: string; onChange: (v: string) => void; derived?: string; error: boolean;
