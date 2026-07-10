@@ -1,13 +1,13 @@
 "use server";
 
-import { createClient } from "@/lib/supabase/server";
 import crypto from "crypto";
+import { and, count, desc, eq } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { apiKeys, profiles, tierConfigs } from "@/lib/db/schema";
+import { getUser } from "@/lib/auth-session";
 
-// Hardcoded limits per tier until tier_configs gets a max_api_keys column
-const KEY_LIMITS: Record<string, number> = {
-  free: 2,
-  pro: 20,
-};
+// Fallback when the user's tier has no tier_configs row.
+const DEFAULT_MAX_API_KEYS = 2;
 
 export type ApiKeyRow = {
   id: string;
@@ -28,105 +28,109 @@ export type DeleteKeyResult =
 // ── List keys ─────────────────────────────────────────────────────────────────
 
 export async function listKeys(): Promise<ApiKeyRow[] | { error: string }> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
+  const user = await getUser();
   if (!user) return { error: "Unauthorized" };
 
-  const { data, error } = await supabase
-    .from("api_keys")
-    .select("id, name, key_prefix, created_at, last_used_at")
-    .eq("user_id", user.id)
-    .eq("is_active", true)
-    .order("created_at", { ascending: false });
+  try {
+    const rows = await db
+      .select({
+        id: apiKeys.id,
+        name: apiKeys.name,
+        key_prefix: apiKeys.keyPrefix,
+        created_at: apiKeys.createdAt,
+        last_used_at: apiKeys.lastUsedAt,
+      })
+      .from(apiKeys)
+      .where(and(eq(apiKeys.userId, user.id), eq(apiKeys.isActive, true)))
+      .orderBy(desc(apiKeys.createdAt));
 
-  if (error) return { error: error.message };
-  return data ?? [];
+    return rows;
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Failed to load keys" };
+  }
 }
 
 // ── Create key ────────────────────────────────────────────────────────────────
 
 export async function createKey(name: string): Promise<CreateKeyResult> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
+  const user = await getUser();
   if (!user) return { error: "Unauthorized" };
 
-  // Fetch user's tier
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("tier")
-    .eq("id", user.id)
-    .single();
+  // Tier lives on the app `profiles` row (keyed by the Better Auth user id);
+  // the per-tier key limit lives on tier_configs.max_api_keys.
+  const [profile] = await db
+    .select({ tier: profiles.tier })
+    .from(profiles)
+    .where(eq(profiles.id, user.id))
+    .limit(1);
+  const tier = profile?.tier ?? "payg";
+  const [tierConfig] = await db
+    .select({ maxApiKeys: tierConfigs.maxApiKeys })
+    .from(tierConfigs)
+    .where(eq(tierConfigs.name, tier))
+    .limit(1);
+  const limit = tierConfig?.maxApiKeys ?? DEFAULT_MAX_API_KEYS;
 
-  if (profileError) return { error: "Failed to fetch account tier" };
+  try {
+    // Check existing active key count
+    const [{ value: activeCount }] = await db
+      .select({ value: count() })
+      .from(apiKeys)
+      .where(and(eq(apiKeys.userId, user.id), eq(apiKeys.isActive, true)));
 
-  const tier = profile?.tier ?? "free";
-  const limit = KEY_LIMITS[tier] ?? KEY_LIMITS.free;
+    if ((activeCount ?? 0) >= limit) {
+      return {
+        error: `Key limit reached. ${tier} plan allows ${limit} active key${limit === 1 ? "" : "s"}.`,
+      };
+    }
 
-  // Check existing active key count
-  const { count, error: countError } = await supabase
-    .from("api_keys")
-    .select("*", { count: "exact", head: true })
-    .eq("user_id", user.id)
-    .eq("is_active", true);
+    // Generate key: ro_live_ + 32 hex chars (16 random bytes)
+    const raw = "ro_live_" + crypto.randomBytes(16).toString("hex");
 
-  if (countError) return { error: "Failed to check key limit" };
+    // Hash for storage — never store the raw key
+    const key_hash = crypto.createHash("sha256").update(raw).digest("hex");
 
-  if ((count ?? 0) >= limit) {
-    return {
-      error: `Key limit reached. ${tier} plan allows ${limit} active key${limit === 1 ? "" : "s"}.`,
-    };
+    // Prefix for display: ro_live_xxxx••••••••yyyy
+    const key_prefix = raw.slice(0, 12) + "••••••••" + raw.slice(-4);
+
+    const [row] = await db
+      .insert(apiKeys)
+      .values({
+        userId: user.id,
+        name: name.trim(),
+        keyHash: key_hash,
+        keyPrefix: key_prefix,
+        isActive: true,
+      })
+      .returning({
+        id: apiKeys.id,
+        name: apiKeys.name,
+        key_prefix: apiKeys.keyPrefix,
+        created_at: apiKeys.createdAt,
+        last_used_at: apiKeys.lastUsedAt,
+      });
+
+    // Return the full raw key once — it will never be retrievable again
+    return { key: raw, row };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Failed to create key" };
   }
-
-  // Generate key: ro_live_ + 32 hex chars (16 random bytes)
-  const raw = "ro_live_" + crypto.randomBytes(16).toString("hex");
-
-  // Hash for storage — never store the raw key
-  const key_hash = crypto.createHash("sha256").update(raw).digest("hex");
-
-  // Prefix for display: ro_live_xxxx••••••••yyyy
-  const key_prefix =
-    raw.slice(0, 12) + "••••••••" + raw.slice(-4);
-
-  const { data, error: insertError } = await supabase
-    .from("api_keys")
-    .insert({
-      user_id: user.id,
-      name: name.trim(),
-      key_hash,
-      key_prefix,
-      is_active: true,
-    })
-    .select("id, name, key_prefix, created_at, last_used_at")
-    .single();
-
-  if (insertError) return { error: insertError.message };
-
-  // Return the full raw key once — it will never be retrievable again
-  return { key: raw, row: data };
 }
 
 // ── Delete key (soft delete) ──────────────────────────────────────────────────
 
 export async function deleteKey(id: string): Promise<DeleteKeyResult> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
+  const user = await getUser();
   if (!user) return { error: "Unauthorized" };
 
-  const { error } = await supabase
-    .from("api_keys")
-    .update({ is_active: false })
-    .eq("id", id)
-    .eq("user_id", user.id); // ensures users can only delete their own keys
+  try {
+    await db
+      .update(apiKeys)
+      .set({ isActive: false })
+      .where(and(eq(apiKeys.id, id), eq(apiKeys.userId, user.id))); // users can only delete their own keys
 
-  if (error) return { error: error.message };
-  return { success: true };
+    return { success: true };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Failed to delete key" };
+  }
 }

@@ -1,6 +1,9 @@
 "use server";
 
-import { createClient } from "@/lib/supabase/server";
+import { and, desc, eq, ne } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { sandboxes as sandboxesTable, tierConfigs } from "@/lib/db/schema";
+import { getSession } from "@/lib/auth-session";
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
@@ -85,31 +88,40 @@ type SandboxDbRow = {
   expires_at: string | null;
 };
 
-// ── Read (Supabase, RLS-scoped) ──────────────────────────────────────────────
+// ── Read (Drizzle, user-scoped) ──────────────────────────────────────────────
 
 export async function getSandboxes(): Promise<SandboxRow[]> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const session = await getSession();
+  const user = session?.user;
   if (!user) return [];
 
-  const [{ data: rows }, { data: tierConfigs }] = await Promise.all([
-    supabase
-      .from("sandboxes")
-      .select("id, name, state, tier, vcpus, memory_mb, disk_gb, created_at, last_used_at, paused_at, expires_at")
-      .eq("user_id", user.id)
-      .neq("state", "destroyed")
-      .order("created_at", { ascending: false }),
-    supabase.from("tier_configs").select("name, rate_usd_per_sec"),
+  const [rows, tierConfigRows] = await Promise.all([
+    db
+      .select({
+        id: sandboxesTable.id,
+        name: sandboxesTable.name,
+        state: sandboxesTable.state,
+        tier: sandboxesTable.tier,
+        vcpus: sandboxesTable.vcpus,
+        memory_mb: sandboxesTable.memoryMb,
+        disk_gb: sandboxesTable.diskGb,
+        created_at: sandboxesTable.createdAt,
+        last_used_at: sandboxesTable.lastUsedAt,
+        paused_at: sandboxesTable.pausedAt,
+        expires_at: sandboxesTable.expiresAt,
+      })
+      .from(sandboxesTable)
+      .where(and(eq(sandboxesTable.userId, user.id), ne(sandboxesTable.state, "destroyed")))
+      .orderBy(desc(sandboxesTable.createdAt)),
+    db.select({ name: tierConfigs.name, rate_usd_per_sec: tierConfigs.rateUsdPerSec }).from(tierConfigs),
   ]);
 
   const rateByTier = new Map<string, number>();
-  for (const tc of tierConfigs ?? []) {
-    rateByTier.set(tc.name as string, Number(tc.rate_usd_per_sec) || 0);
+  for (const tc of tierConfigRows) {
+    rateByTier.set(tc.name, Number(tc.rate_usd_per_sec) || 0);
   }
 
-  return ((rows as SandboxDbRow[] | null) ?? []).map((r) => {
+  return (rows as SandboxDbRow[]).map((r) => {
     const status = mapState(r.state);
     const rt = runtime(r.created_at, status, r.paused_at ?? r.expires_at);
     const ratePerSec = rateByTier.get(r.tier ?? "") ?? 0;
@@ -133,9 +145,11 @@ export async function getSandboxes(): Promise<SandboxRow[]> {
   });
 }
 
-// ── Control (Go backend, Authorization: Bearer <session JWT>) ─────────────────
+// ── Control (Go backend, Authorization: Bearer <session token>) ───────────────
 
-// Attaches the current user's Supabase access token and calls the backend.
+// Attaches the current user's Better Auth session token and calls the backend.
+// NOTE: the backend must now validate Better Auth session tokens instead of
+// Supabase JWTs.
 async function backendCall(
   path: string,
   init: RequestInit
@@ -143,13 +157,7 @@ async function backendCall(
   const base = process.env.API_BASE_URL;
   if (!base) return { ok: false, status: 0, data: null, error: "API base URL not configured" };
 
-  const supabase = await createClient();
-  // getUser() validates and refreshes an expired token; getSession() alone does
-  // not — so call it first to avoid ever sending a stale token to the backend.
-  await supabase.auth.getUser();
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
+  const session = await getSession();
   if (!session) return { ok: false, status: 401, data: null, error: "Unauthorized" };
 
   const url = `${base}${path}`;
@@ -157,7 +165,7 @@ async function backendCall(
     const res = await fetch(url, {
       ...init,
       headers: {
-        Authorization: `Bearer ${session.access_token}`,
+        Authorization: `Bearer ${session.session.token}`,
         "Content-Type": "application/json",
         ...(init.headers ?? {}),
       },

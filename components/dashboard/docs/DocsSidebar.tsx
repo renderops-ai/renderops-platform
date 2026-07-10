@@ -4,7 +4,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { authClient } from "@/lib/auth-client";
 import { IconSignOut } from "@/components/dashboard/icons";
 import { DOCS_NAV } from "./docsData";
 import {
@@ -145,8 +145,7 @@ function UserFooter({ email, tier }: { email: string; tier: string }) {
   const planLabel = tier === "pro" ? "pro plan" : tier === "free" ? "free tier" : "pay-as-you-go";
 
   async function signOut() {
-    const supabase = createClient();
-    await supabase.auth.signOut();
+    await authClient.signOut();
     router.push("/sign-in");
   }
 

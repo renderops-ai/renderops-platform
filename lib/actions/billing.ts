@@ -1,6 +1,9 @@
 "use server";
 
-import { createClient } from "@/lib/supabase/server";
+import { and, eq, gte, lt } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { profiles, tierConfigs, usageLogs } from "@/lib/db/schema";
+import { getUser } from "@/lib/auth-session";
 
 export type BillingSummary = {
   hasData: boolean;
@@ -45,49 +48,52 @@ function daysInUtcMonth(now = new Date()) {
 }
 
 export async function getBillingSummary(): Promise<BillingSummary> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) return EMPTY;
+  const authUser = await getUser();
+  if (!authUser) return EMPTY;
 
   const now = new Date();
   const monthStart = startOfUtcMonth(now);
   const nextMonthStart = startOfNextUtcMonth(now);
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("tier, free_usd_remaining")
-    .eq("id", user.id)
-    .single();
+  const [profile] = await db
+    .select({ tier: profiles.tier, free_usd_remaining: profiles.freeUsdRemaining })
+    .from(profiles)
+    .where(eq(profiles.id, authUser.id))
+    .limit(1);
 
   const tier = profile?.tier ?? "payg";
 
-  const [tierConfigRes, usageRes] = await Promise.all([
-    supabase
-      .from("tier_configs")
-      .select("rate_usd_per_sec, max_sessions, workers, pool_size")
-      .eq("name", tier)
-      .single(),
-    supabase
-      .from("usage_logs")
-      .select("cost_usd, duration_ms")
-      .eq("user_id", user.id)
-      .gte("created_at", monthStart.toISOString())
-      .lt("created_at", nextMonthStart.toISOString()),
+  const [tierConfigRows, usageRows] = await Promise.all([
+    db
+      .select({
+        rate_usd_per_sec: tierConfigs.rateUsdPerSec,
+        max_sessions: tierConfigs.maxSessions,
+        workers: tierConfigs.workers,
+        pool_size: tierConfigs.poolSize,
+      })
+      .from(tierConfigs)
+      .where(eq(tierConfigs.name, tier))
+      .limit(1),
+    db
+      .select({ cost_usd: usageLogs.costUsd, duration_ms: usageLogs.durationMs })
+      .from(usageLogs)
+      .where(
+        and(
+          eq(usageLogs.userId, authUser.id),
+          gte(usageLogs.createdAt, monthStart.toISOString()),
+          lt(usageLogs.createdAt, nextMonthStart.toISOString())
+        )
+      ),
   ]);
 
-  const rateUsdPerSec = Number(tierConfigRes.data?.rate_usd_per_sec) || 0;
-  const rows = usageRes.data ?? [];
-  const monthSpendUsd = rows.reduce(
-    (sum, row) => {
-      const stored = Number(row.cost_usd);
-      if (Number.isFinite(stored) && stored > 0) return sum + stored;
-      return sum + ((Number(row.duration_ms) || 0) / 1000) * rateUsdPerSec;
-    },
-    0
-  );
+  const tierConfig = tierConfigRows[0];
+  const rateUsdPerSec = Number(tierConfig?.rate_usd_per_sec) || 0;
+  const rows = usageRows;
+  const monthSpendUsd = rows.reduce((sum, row) => {
+    const stored = Number(row.cost_usd);
+    if (Number.isFinite(stored) && stored > 0) return sum + stored;
+    return sum + ((Number(row.duration_ms) || 0) / 1000) * rateUsdPerSec;
+  }, 0);
   const elapsedDays = Math.max(
     1,
     Math.ceil((now.getTime() - monthStart.getTime()) / 86_400_000)
@@ -102,9 +108,9 @@ export async function getBillingSummary(): Promise<BillingSummary> {
     freeUsdRemaining: Number(profile?.free_usd_remaining) || 0,
     rateUsdPerSec,
     rateUsdPerHour: rateUsdPerSec * 3600,
-    maxSessions: tierConfigRes.data?.max_sessions ?? 0,
-    workers: tierConfigRes.data?.workers ?? 0,
-    poolSize: tierConfigRes.data?.pool_size ?? 0,
+    maxSessions: tierConfig?.max_sessions ?? 0,
+    workers: tierConfig?.workers ?? 0,
+    poolSize: tierConfig?.pool_size ?? 0,
     monthSpendUsd: +monthSpendUsd.toFixed(4),
     forecastUsd: +forecastUsd.toFixed(2),
     currentMonthLabel: now.toLocaleDateString("en-US", { month: "short" }),

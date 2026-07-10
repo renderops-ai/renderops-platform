@@ -1,6 +1,9 @@
 "use server";
 
-import { createClient } from "@/lib/supabase/server";
+import { asc, desc, eq, inArray } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { sandboxes, sandboxLogs, sandboxRuns } from "@/lib/db/schema";
+import { getUser } from "@/lib/auth-session";
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
@@ -28,45 +31,38 @@ export type RunLogLine = {
   ts: string;
 };
 
-type RunDbRow = {
-  id: string;
-  sandbox_id: string;
-  kind: string | null;
-  language: string | null;
-  command: string | null;
-  exit_code: number | null;
-  status: string | null;
-  duration_ms: number | null;
-  started_at: string;
-};
-
-// ── Read (Supabase, RLS-scoped) ──────────────────────────────────────────────
+// ── Read (Drizzle, user-scoped) ──────────────────────────────────────────────
 
 export async function getRuns(limit = 100): Promise<RunRow[]> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getUser();
   if (!user) return [];
 
-  const { data: runs } = await supabase
-    .from("sandbox_runs")
-    .select("id, sandbox_id, kind, language, command, exit_code, status, duration_ms, started_at")
-    .eq("user_id", user.id)
-    .order("started_at", { ascending: false })
+  const rows = await db
+    .select({
+      id: sandboxRuns.id,
+      sandbox_id: sandboxRuns.sandboxId,
+      kind: sandboxRuns.kind,
+      language: sandboxRuns.language,
+      command: sandboxRuns.command,
+      exit_code: sandboxRuns.exitCode,
+      status: sandboxRuns.status,
+      duration_ms: sandboxRuns.durationMs,
+      started_at: sandboxRuns.startedAt,
+    })
+    .from(sandboxRuns)
+    .where(eq(sandboxRuns.userId, user.id))
+    .orderBy(desc(sandboxRuns.startedAt))
     .limit(limit);
-
-  const rows = (runs as RunDbRow[] | null) ?? [];
 
   // Resolve sandbox names in one query (no FK-embed assumption).
   const sandboxIds = [...new Set(rows.map((r) => r.sandbox_id))];
   const nameById = new Map<string, string>();
   if (sandboxIds.length > 0) {
-    const { data: sandboxes } = await supabase
-      .from("sandboxes")
-      .select("id, name")
-      .in("id", sandboxIds);
-    for (const s of sandboxes ?? []) nameById.set(s.id as string, (s.name as string) ?? (s.id as string));
+    const names = await db
+      .select({ id: sandboxes.id, name: sandboxes.name })
+      .from(sandboxes)
+      .where(inArray(sandboxes.id, sandboxIds));
+    for (const s of names) nameById.set(s.id, s.name ?? s.id);
   }
 
   return rows.map((r) => ({
@@ -85,39 +81,45 @@ export async function getRuns(limit = 100): Promise<RunRow[]> {
 
 // Recent logs across ALL runs for one sandbox (for the live-tail panel).
 export async function getSandboxLogs(sandboxId: string, limit = 200): Promise<RunLogLine[]> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getUser();
   if (!user) return [];
 
-  const { data } = await supabase
-    .from("sandbox_logs")
-    .select("id, stream, level, content, ts")
-    .eq("sandbox_id", sandboxId)
-    .order("ts", { ascending: false })
+  const data = await db
+    .select({
+      id: sandboxLogs.id,
+      stream: sandboxLogs.stream,
+      level: sandboxLogs.level,
+      content: sandboxLogs.content,
+      ts: sandboxLogs.ts,
+    })
+    .from(sandboxLogs)
+    .where(eq(sandboxLogs.sandboxId, sandboxId))
+    .orderBy(desc(sandboxLogs.ts))
     .limit(limit);
 
-  return ((data as { id: string; stream: string | null; level: string | null; content: string | null; ts: string }[] | null) ?? [])
-    .map((l) => ({ id: l.id, stream: l.stream ?? "stdout", level: l.level, content: l.content ?? "", ts: l.ts }))
+  return data
+    .map((l) => ({ id: String(l.id), stream: l.stream ?? "stdout", level: l.level, content: l.content ?? "", ts: l.ts }))
     .reverse();
 }
 
 export async function getRunLogs(runId: string): Promise<RunLogLine[]> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getUser();
   if (!user) return [];
 
-  const { data } = await supabase
-    .from("sandbox_logs")
-    .select("id, stream, level, content, ts")
-    .eq("run_id", runId)
-    .order("ts", { ascending: true });
+  const data = await db
+    .select({
+      id: sandboxLogs.id,
+      stream: sandboxLogs.stream,
+      level: sandboxLogs.level,
+      content: sandboxLogs.content,
+      ts: sandboxLogs.ts,
+    })
+    .from(sandboxLogs)
+    .where(eq(sandboxLogs.runId, runId))
+    .orderBy(asc(sandboxLogs.ts));
 
-  return ((data as { id: string; stream: string | null; level: string | null; content: string | null; ts: string }[] | null) ?? []).map((l) => ({
-    id: l.id,
+  return data.map((l) => ({
+    id: String(l.id),
     stream: l.stream ?? "stdout",
     level: l.level,
     content: l.content ?? "",

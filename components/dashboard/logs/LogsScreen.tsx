@@ -2,8 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { RealtimeChannel } from "@supabase/supabase-js";
-import { createClient } from "@/lib/supabase/client";
 import { getRunLogs, type RunRow, type RunLogLine } from "@/lib/actions/runs";
 
 const STATUS_COLOR: Record<string, string> = {
@@ -56,7 +54,7 @@ export function LogsScreen({ runs, userId }: { runs: RunRow[]; userId: string })
   const [expanded, setExpanded] = useState<string | null>(null);
   const [logsByRun, setLogsByRun] = useState<Record<string, RunLogLine[]>>({});
   const [loadingRun, setLoadingRun] = useState<string | null>(null);
-  const logChannel = useRef<RealtimeChannel | null>(null);
+  const logPoll = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const propIds = useMemo(() => new Set(runs.map((r) => r.id)), [runs]);
 
@@ -70,35 +68,20 @@ export function LogsScreen({ runs, userId }: { runs: RunRow[]; userId: string })
     [liveRuns, runs, propIds]
   );
 
-  // Realtime: new/updated runs → debounced refresh from the DB (source of truth).
+  // Poll the run list every 5s so new/updated runs refresh from the DB.
   useEffect(() => {
     if (!userId) return;
-    const supabase = createClient();
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const channel = supabase
-      .channel(`sandbox_runs_${userId}`)
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "sandbox_runs", filter: `user_id=eq.${userId}` },
-        () => {
-          if (timer) clearTimeout(timer);
-          timer = setTimeout(() => router.refresh(), 400);
-        }
-      )
-      .subscribe();
-    return () => {
-      if (timer) clearTimeout(timer);
-      supabase.removeChannel(channel);
-    };
+    const interval = setInterval(() => router.refresh(), 5000);
+    return () => clearInterval(interval);
   }, [userId, router]);
 
-  // Expand a run: fetch its output once, then live-tail new lines for that run.
+  // Expand a run: fetch its output once, then live-tail by polling getRunLogs.
   const toggle = useCallback(
     async (id: string) => {
-      // Collapse current
-      if (logChannel.current) {
-        createClient().removeChannel(logChannel.current);
-        logChannel.current = null;
+      // Stop any existing tail poll
+      if (logPoll.current) {
+        clearInterval(logPoll.current);
+        logPoll.current = null;
       }
       if (expanded === id) {
         setExpanded(null);
@@ -113,28 +96,18 @@ export function LogsScreen({ runs, userId }: { runs: RunRow[]; userId: string })
         setLoadingRun(null);
       }
 
-      const supabase = createClient();
-      logChannel.current = supabase
-        .channel(`sandbox_logs_${id}`)
-        .on(
-          "postgres_changes",
-          { event: "INSERT", schema: "public", table: "sandbox_logs", filter: `run_id=eq.${id}` },
-          (payload) => {
-            const n = payload.new as { id: string; stream: string | null; level: string | null; content: string | null; ts: string };
-            setLogsByRun((prev) => ({
-              ...prev,
-              [id]: [...(prev[id] ?? []), { id: n.id, stream: n.stream ?? "stdout", level: n.level, content: n.content ?? "", ts: n.ts }],
-            }));
-          }
-        )
-        .subscribe();
+      // Live-tail: re-fetch this run's full log set every 2s while expanded.
+      logPoll.current = setInterval(async () => {
+        const lines = await getRunLogs(id);
+        setLogsByRun((prev) => ({ ...prev, [id]: lines }));
+      }, 2000);
     },
     [expanded, logsByRun]
   );
 
   useEffect(() => {
     return () => {
-      if (logChannel.current) createClient().removeChannel(logChannel.current);
+      if (logPoll.current) clearInterval(logPoll.current);
     };
   }, []);
 

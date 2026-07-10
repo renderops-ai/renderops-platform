@@ -2,7 +2,7 @@
 
 import { motion, AnimatePresence, useScroll, useMotionValueEvent } from "framer-motion";
 import { useState } from "react";
-import { createClient } from "@/lib/supabase/client";
+import { authClient } from "@/lib/auth-client";
 import { CompylerLogo } from "@/components/landing/CompylerLogo";
 
 const NAV_LINKS = [
@@ -33,11 +33,7 @@ function GoogleIcon() {
 
 function AuthModal({ onClose }: { onClose: () => void }) {
   async function handleOAuth(provider: "github" | "google") {
-    const supabase = createClient();
-    await supabase.auth.signInWithOAuth({
-      provider,
-      options: { redirectTo: `${window.location.origin}/auth/callback` },
-    });
+    await authClient.signIn.social({ provider, callbackURL: "/dashboard" });
   }
 
   return (

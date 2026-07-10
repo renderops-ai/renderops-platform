@@ -2,8 +2,6 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import type { RealtimeChannel } from "@supabase/supabase-js";
-import { createClient } from "@/lib/supabase/client";
 import {
   createSandbox,
   pauseSandbox,
@@ -58,28 +56,13 @@ export function SandboxesScreen({ sandboxes, userId }: { sandboxes: SandboxRow[]
 
   const serverIds = useMemo(() => new Set(sandboxes.map((s) => s.id)), [sandboxes]);
 
-  // Live-sync: when the sandboxes table changes out-of-band (e.g. someone runs
-  // the sandbox via the SDK), Supabase Realtime pushes the change and we do a
-  // debounced refresh — no polling, so paused→running reflects automatically.
+  // Live-sync: poll the server every 5s so out-of-band changes (e.g. someone
+  // runs the sandbox via the SDK) reflect here — paused→running shows up on the
+  // next refresh without a manual reload.
   useEffect(() => {
     if (!userId) return;
-    const supabase = createClient();
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const channel = supabase
-      .channel(`sandboxes_${userId}`)
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "sandboxes", filter: `user_id=eq.${userId}` },
-        () => {
-          if (timer) clearTimeout(timer);
-          timer = setTimeout(() => router.refresh(), 300);
-        }
-      )
-      .subscribe();
-    return () => {
-      if (timer) clearTimeout(timer);
-      supabase.removeChannel(channel);
-    };
+    const interval = setInterval(() => router.refresh(), 5000);
+    return () => clearInterval(interval);
   }, [userId, router]);
 
   // When fresh server data arrives, clear an override only once the server

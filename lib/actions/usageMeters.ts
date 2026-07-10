@@ -1,6 +1,9 @@
 "use server";
 
-import { createClient } from "@/lib/supabase/server";
+import { and, asc, eq, gte, inArray } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { sandboxes, tierRates, usageMeters } from "@/lib/db/schema";
+import { getUser } from "@/lib/auth-session";
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
@@ -69,31 +72,42 @@ const EMPTY: UsageMetrics = {
 };
 
 export async function getUsageMetrics(): Promise<UsageMetrics> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return EMPTY;
+  const authUser = await getUser();
+  if (!authUser) return EMPTY;
 
   const now = new Date();
   const yearAgo = new Date(now.getTime() - 366 * 24 * 3600 * 1000);
 
-  const [{ data: meterData }, { data: rateData }] = await Promise.all([
-    supabase
-      .from("usage_meters")
-      .select("sandbox_id, tier, bucket, vcpu_seconds, ram_gb_seconds, disk_gb_seconds")
-      .eq("user_id", user.id)
-      .gte("bucket", yearAgo.toISOString())
-      .order("bucket", { ascending: true })
+  const [meterData, rateData] = await Promise.all([
+    db
+      .select({
+        sandbox_id: usageMeters.sandboxId,
+        tier: usageMeters.tier,
+        bucket: usageMeters.bucket,
+        vcpu_seconds: usageMeters.vcpuSeconds,
+        ram_gb_seconds: usageMeters.ramGbSeconds,
+        disk_gb_seconds: usageMeters.diskGbSeconds,
+      })
+      .from(usageMeters)
+      .where(and(eq(usageMeters.userId, authUser.id), gte(usageMeters.bucket, yearAgo.toISOString())))
+      .orderBy(asc(usageMeters.bucket))
       .limit(100000),
-    supabase.from("tier_rates").select("tier, effective_from, rate_vcpu_sec, rate_gb_ram_sec, rate_gb_disk_hour"),
+    db
+      .select({
+        tier: tierRates.tier,
+        effective_from: tierRates.effectiveFrom,
+        rate_vcpu_sec: tierRates.rateVcpuSec,
+        rate_gb_ram_sec: tierRates.rateGbRamSec,
+        rate_gb_disk_hour: tierRates.rateGbDiskHour,
+      })
+      .from(tierRates),
   ]);
 
-  const rows = (meterData as MeterRow[] | null) ?? [];
+  const rows: MeterRow[] = meterData;
 
   // Latest effective rate per tier (effective_from <= now wins; else newest).
   const rateByTier = new Map<string, Rate & { effective_from: string }>();
-  for (const r of (rateData as (Rate & { tier: string; effective_from: string })[] | null) ?? []) {
+  for (const r of rateData) {
     const cur = rateByTier.get(r.tier);
     const eligible = new Date(r.effective_from) <= now;
     if (!cur || (eligible && new Date(r.effective_from) > new Date(cur.effective_from))) {
@@ -139,8 +153,11 @@ export async function getUsageMetrics(): Promise<UsageMetrics> {
   const topIds = [...perSandbox.entries()].sort((a, b) => b[1].cost - a[1].cost).slice(0, 5).map(([id]) => id);
   const nameById = new Map<string, string>();
   if (topIds.length > 0) {
-    const { data: sbx } = await supabase.from("sandboxes").select("id, name").in("id", topIds);
-    for (const s of sbx ?? []) nameById.set(s.id as string, (s.name as string) ?? (s.id as string));
+    const sbx = await db
+      .select({ id: sandboxes.id, name: sandboxes.name })
+      .from(sandboxes)
+      .where(inArray(sandboxes.id, topIds));
+    for (const s of sbx) nameById.set(s.id, s.name ?? s.id);
   }
   const topSandboxes: TopSandbox[] = topIds.map((id) => {
     const e = perSandbox.get(id)!;

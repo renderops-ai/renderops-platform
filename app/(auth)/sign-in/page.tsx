@@ -1,6 +1,6 @@
 "use client";
 
-import { createClient } from "@/lib/supabase/client";
+import { authClient } from "@/lib/auth-client";
 import { useSearchParams, useRouter } from "next/navigation";
 import { Suspense } from "react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -201,20 +201,13 @@ function SignInContent() {
   const router = useRouter();
 
   useEffect(() => {
-    const supabase = createClient();
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session) router.replace("/dashboard");
+    authClient.getSession().then(({ data }) => {
+      if (data?.session) router.replace("/dashboard");
     });
   }, [router]);
 
   async function handleOAuthSignIn(provider: "github" | "google") {
-    const supabase = createClient();
-    await supabase.auth.signInWithOAuth({
-      provider,
-      options: {
-        redirectTo: `${window.location.origin}/auth/callback`,
-      },
-    });
+    await authClient.signIn.social({ provider, callbackURL: "/dashboard" });
   }
 
   return (
