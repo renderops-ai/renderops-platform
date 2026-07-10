@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { getUser } from "@/lib/auth-session";
 import { Navbar } from "@/components/landing/Navbar";
 import { Hero } from "@/components/landing/Hero";
 import { SDK } from "@/components/landing/SDK";
@@ -11,8 +11,7 @@ import { Testimonials } from "@/components/landing/Testimonials";
 import { FinalCTA, Footer } from "@/components/landing/FinalCTA";
 
 export default async function LandingPage() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getUser();
   if (user) redirect("/dashboard");
 
   return (

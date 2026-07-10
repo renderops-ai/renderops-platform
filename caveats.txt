@@ -1,0 +1,75 @@
+# Caveats
+
+These are few things which can break the app or create confusion later.
+
+1. Go backend auth is not fixed yet
+
+We moved from Supabase Auth to Better Auth. The app now sends a session token, but Go backend still expects a Supabase JWT. Because of this, sandbox create/pause/resume/destroy will return 401.
+
+We can either validate the token from `session` table or add Better Auth JWT plugin. Other dashboard things work because they read Postgres directly.
+
+2. Database setup is done
+
+Better Auth tables, UUIDs, RLS, profile FK, API key limit and account unique index are already added. Full SQL is in `db-setup.sql`.
+
+Old Supabase profile FK was removed, otherwise new signup would fail.
+
+3. OAuth callback URLs
+
+Use these exact URLs locally:
+
+1. GitHub: `http://localhost:3000/api/auth/callback/github`
+2. Google: `http://localhost:3000/auth/v1/callback`
+
+Google path is handled by `app/auth/v1/callback/route.ts`. Do not change it to `/v1/callback` or add a trailing slash.
+
+For production, add the same paths with production domain. Also add the domain in Google Authorized JavaScript origins.
+
+If GitHub says client id is wrong, verify `Ov23licXLas800alLAKv`. It may have an `I`/`l` typo.
+
+4. Old user data will not show automatically
+
+Better Auth creates a new user id. Old profiles, keys, sandboxes and usage still use old Supabase user ids.
+
+We have to remap the old id to the new id for every user who needs old data.
+
+5. Never run `npm run db:push` on this database
+
+It tried to recreate existing tables and delete identity sequences. This database is shared with Go backend and `sk-renderops-platform`, so Drizzle should not manage it.
+
+Write schema changes manually in SQL. Use `db-setup.sql` as example. Drizzle data schemas are only for query types. `pull` is fine because it only reads the database.
+
+Also do not copy schema from `sk-renderops-platform`; it is old and does not match live DB.
+
+6. Realtime is replaced with polling
+
+1. Sandboxes: every 5s
+2. Usage: every 15s
+3. Logs list: every 5s
+4. Run and sandbox logs: every 2s
+
+So updates can be slightly late and every open tab keeps querying DB. Later we can replace this with SSE or websocket if needed.
+
+7. Auth details
+
+Middleware only checks if session cookie exists. Real auth check happens in server layouts and actions, so never use middleware as final security.
+
+Only GitHub and Google login are enabled. Same email on both providers may fail depending on Better Auth account linking rules.
+
+Changing `BETTER_AUTH_SECRET` logs out everyone.
+
+New users get `payg`, $20 free credit and 2 API keys. User ids must stay UUID because existing tables use UUID.
+
+8. Postgres numeric values come as strings
+
+Values like cost, credit and rates must use `Number(...)` before calculations.
+
+Log and usage ids are bigint, but UI expects string ids, so keep converting them while mapping.
+
+9. Deployment
+
+`.env.local` is only for local dev. Add database, auth and OAuth secrets with Wrangler for production. `BETTER_AUTH_URL` must be production URL.
+
+Keep `nodejs_compat` and `prepare: false`; both are needed for postgres-js and Supabase pooler.
+
+If Workers DB connections become slow or hit limits, use Cloudflare Hyperdrive.

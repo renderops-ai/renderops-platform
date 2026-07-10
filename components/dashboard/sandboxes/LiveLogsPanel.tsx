@@ -1,8 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { RealtimeChannel } from "@supabase/supabase-js";
-import { createClient } from "@/lib/supabase/client";
 import { getSandboxLogs, type RunLogLine } from "@/lib/actions/runs";
 
 const LEVEL_COLOR: Record<string, string> = {
@@ -36,7 +34,7 @@ export function LiveLogsPanel({ sandboxes }: { sandboxes: { id: string; name: st
   const [menuOpen, setMenuOpen] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement>(null);
-  const channelRef = useRef<RealtimeChannel | null>(null);
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const pausedRef = useRef(false);
   const bufferRef = useRef<RunLogLine[]>([]);
   pausedRef.current = paused;
@@ -52,11 +50,12 @@ export function LiveLogsPanel({ sandboxes }: { sandboxes: { id: string; name: st
 
   const selectedName = sandboxes.find((s) => s.id === selectedId)?.name ?? "—";
 
-  // Initial fetch + Realtime subscription for the selected sandbox.
+  // Initial fetch + poll the selected sandbox's logs every 2s (replacing the
+  // whole array each poll). Freezes while paused.
   useEffect(() => {
-    if (channelRef.current) {
-      createClient().removeChannel(channelRef.current);
-      channelRef.current = null;
+    if (pollRef.current) {
+      clearInterval(pollRef.current);
+      pollRef.current = null;
     }
     bufferRef.current = [];
     setLines([]);
@@ -71,29 +70,17 @@ export function LiveLogsPanel({ sandboxes }: { sandboxes: { id: string; name: st
       }
     });
 
-    const supabase = createClient();
-    channelRef.current = supabase
-      .channel(`sandbox_logs_live_${selectedId}`)
-      .on(
-        "postgres_changes",
-        { event: "INSERT", schema: "public", table: "sandbox_logs", filter: `sandbox_id=eq.${selectedId}` },
-        (payload) => {
-          const n = payload.new as { id: string; stream: string | null; level: string | null; content: string | null; ts: string };
-          const line: RunLogLine = { id: n.id, stream: n.stream ?? "stdout", level: n.level, content: n.content ?? "", ts: n.ts };
-          if (pausedRef.current) {
-            bufferRef.current.push(line); // hold while paused, flush on resume
-          } else {
-            setLines((prev) => [...prev, line]);
-          }
-        }
-      )
-      .subscribe();
+    pollRef.current = setInterval(async () => {
+      if (pausedRef.current) return; // hold the view while paused
+      const fresh = await getSandboxLogs(selectedId);
+      if (!cancelled) setLines(fresh);
+    }, 2000);
 
     return () => {
       cancelled = true;
-      if (channelRef.current) {
-        createClient().removeChannel(channelRef.current);
-        channelRef.current = null;
+      if (pollRef.current) {
+        clearInterval(pollRef.current);
+        pollRef.current = null;
       }
     };
   }, [selectedId]);

@@ -1,6 +1,9 @@
 "use server";
 
-import { createClient } from "@/lib/supabase/server";
+import { and, asc, eq, gte } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { profiles, tierConfigs, usageLogs } from "@/lib/db/schema";
+import { getUser } from "@/lib/auth-session";
 
 export type UsageRange = "1H" | "6H" | "24H" | "30D";
 
@@ -168,42 +171,44 @@ function buildSeries(
 // Aggregates current-user usage_logs. Stored cost_usd is authoritative; if it is
 // missing/zero, the dashboard estimates cost from the user's current tier rate.
 export async function getUsageSummary(): Promise<UsageSummary> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) return EMPTY;
+  const authUser = await getUser();
+  if (!authUser) return EMPTY;
 
   const now = new Date();
   const monthStart = startOfUtcMonth(now);
   const thirtyDayStart = rangeStart("30D", now);
   const queryStart = new Date(Math.min(monthStart.getTime(), thirtyDayStart.getTime()));
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("free_usd_remaining, tier")
-    .eq("id", user.id)
-    .single();
+  const [profile] = await db
+    .select({ free_usd_remaining: profiles.freeUsdRemaining, tier: profiles.tier })
+    .from(profiles)
+    .where(eq(profiles.id, authUser.id))
+    .limit(1);
 
   const tier = profile?.tier ?? "payg";
 
   const [logsRes, tierConfigRes] = await Promise.all([
-    supabase
-      .from("usage_logs")
-      .select("cost_usd, duration_ms, exit_code, language, execution_type, created_at")
-      .eq("user_id", user.id)
-      .gte("created_at", queryStart.toISOString())
-      .order("created_at", { ascending: true }),
-    supabase
-      .from("tier_configs")
-      .select("rate_usd_per_sec")
-      .eq("name", tier)
-      .single(),
+    db
+      .select({
+        cost_usd: usageLogs.costUsd,
+        duration_ms: usageLogs.durationMs,
+        exit_code: usageLogs.exitCode,
+        language: usageLogs.language,
+        execution_type: usageLogs.executionType,
+        created_at: usageLogs.createdAt,
+      })
+      .from(usageLogs)
+      .where(and(eq(usageLogs.userId, authUser.id), gte(usageLogs.createdAt, queryStart.toISOString())))
+      .orderBy(asc(usageLogs.createdAt)),
+    db
+      .select({ rate_usd_per_sec: tierConfigs.rateUsdPerSec })
+      .from(tierConfigs)
+      .where(eq(tierConfigs.name, tier))
+      .limit(1),
   ]);
 
-  const rows: UsageLogRow[] = logsRes.data ?? [];
-  const rateUsdPerSec = Number(tierConfigRes.data?.rate_usd_per_sec) || 0;
+  const rows: UsageLogRow[] = logsRes;
+  const rateUsdPerSec = Number(tierConfigRes[0]?.rate_usd_per_sec) || 0;
 
   let monthSpend = 0;
   let totalDur = 0;

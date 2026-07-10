@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
 import { UsageTrendChart } from "./UsageTrendChart";
 import { MonthlyCostChart } from "./MonthlyCostChart";
 import { RESOURCE_META, MONTHLY_SERIES } from "./usageData";
@@ -26,27 +25,12 @@ export function UsageScreen({ data, userId }: { data: UsageMetrics; userId: stri
   const [visible, setVisible] = useState<Record<UsageResource, boolean>>({ cpu: true, ram: true, disk: true });
   const allOn = RESOURCE_META.every((r) => visible[r.key]);
 
-  // Live-tick: as usage_meters buckets accrue (INSERT new / UPDATE current),
-  // Realtime pushes the change and we recompute via a debounced refresh.
+  // Live-tick: poll the server every 15s so accruing usage_meters buckets are
+  // recomputed into the dashboard without a manual reload.
   useEffect(() => {
     if (!userId) return;
-    const supabase = createClient();
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const channel = supabase
-      .channel(`usage_meters_${userId}`)
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "usage_meters", filter: `user_id=eq.${userId}` },
-        () => {
-          if (timer) clearTimeout(timer);
-          timer = setTimeout(() => router.refresh(), 5000);
-        }
-      )
-      .subscribe();
-    return () => {
-      if (timer) clearTimeout(timer);
-      supabase.removeChannel(channel);
-    };
+    const interval = setInterval(() => router.refresh(), 15000);
+    return () => clearInterval(interval);
   }, [userId, router]);
 
   const monthName = new Date().toLocaleDateString("en-US", { month: "long" });
