@@ -2,10 +2,13 @@
 
 import { motion, AnimatePresence, useScroll, useMotionValueEvent } from "framer-motion";
 import { useState } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
 import { CompylerLogo } from "@/components/landing/CompylerLogo";
 
 const NAV_LINKS = [
+  { label: "Inference", href: "/inference" },
   { label: "Docs", href: "/docs" },
   { label: "API", href: "/docs/api" },
   { label: "Pricing", href: "#pricing" },
@@ -93,7 +96,9 @@ function AuthModal({ onClose }: { onClose: () => void }) {
 
 export function Navbar() {
   const [open, setOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const pathname = usePathname();
 
   // Transparent over the hero; frosts (blur + faint bg + bottom border) once scrolled.
   const { scrollY } = useScroll();
@@ -115,29 +120,59 @@ export function Navbar() {
       >
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-6">
           {/* Logo */}
-          <CompylerLogo />
+          <Link href="/" aria-label="RenderOps home" onClick={() => setMenuOpen(false)}>
+            <CompylerLogo />
+          </Link>
 
           {/* Center nav */}
           <nav className="hidden items-center gap-8 font-mono md:flex">
             {NAV_LINKS.map((l) => (
-              <a
+              <Link
                 key={l.label}
                 href={l.href}
-                className="text-xs uppercase tracking-[0.1em] text-secondary transition-colors hover:text-primary"
+                aria-current={pathname === l.href ? "page" : undefined}
+                className={`text-xs uppercase tracking-[0.1em] transition-colors hover:text-primary ${pathname === l.href ? "text-primary" : "text-secondary"}`}
               >
                 {l.label}
-              </a>
+              </Link>
             ))}
           </nav>
 
           {/* Right: CTA */}
-          <button
-            onClick={() => setOpen(true)}
-            className="rounded-sm bg-primary px-5 py-2 font-mono text-xs font-medium uppercase tracking-[0.1em] text-black transition-opacity hover:opacity-90"
-          >
-            Get started
-          </button>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              aria-label={menuOpen ? "Close navigation" : "Open navigation"}
+              aria-expanded={menuOpen}
+              aria-controls="mobile-site-nav"
+              onClick={() => setMenuOpen((value) => !value)}
+              className="flex h-9 w-9 items-center justify-center border border-white/15 text-primary md:hidden"
+            >
+              <span aria-hidden="true" className="text-lg leading-none">{menuOpen ? "×" : "☰"}</span>
+            </button>
+            <button
+              onClick={() => setOpen(true)}
+              className="rounded-sm bg-primary px-3 py-2 font-mono text-[10px] font-medium uppercase tracking-[0.1em] text-black transition-opacity hover:opacity-90 sm:px-5 sm:text-xs"
+            >
+              Get started
+            </button>
+          </div>
         </div>
+        {menuOpen && (
+          <nav id="mobile-site-nav" aria-label="Mobile navigation" className="border-t border-white/10 bg-[#080808] px-6 py-3 md:hidden">
+            {NAV_LINKS.map((l) => (
+              <Link
+                key={l.label}
+                href={l.href}
+                aria-current={pathname === l.href ? "page" : undefined}
+                onClick={() => setMenuOpen(false)}
+                className={`block py-3 font-mono text-xs uppercase tracking-[0.12em] ${pathname === l.href ? "text-cyan-400" : "text-secondary"}`}
+              >
+                {l.label}
+              </Link>
+            ))}
+          </nav>
+        )}
       </motion.header>
 
       {/* Sign-in modal */}
